@@ -4,10 +4,11 @@ import {
   CheckCircle2,
   Download,
   FileText,
-  HelpCircle,
+  Printer,
   StickyNote,
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
+import { CandidateDetailsForm } from '../components/CandidateDetailsForm';
 import { useGrammar } from '../context/GrammarContext';
 import {
   ALL_GRAMMAR_TOPICS,
@@ -15,13 +16,16 @@ import {
   GRAMMAR_TOPICS_BY_LEVEL,
 } from '../data/grammar';
 import { VOCAB_PACKS_BY_LEVEL } from '../data/vocabulary';
+import { getVocabExamTopic } from '../data/vocabulary/vocabExams';
 import {
+  exportGrammarExamPdf,
   exportGrammarPdf,
   exportPersonalNotesPdf,
   exportVocabularyPdf,
   GrammarPdfResult,
 } from '../services/grammarPdfGenerator';
 import { GrammarLevel, GrammarTopic } from '../types/grammar';
+import { VocabPack } from '../types/vocabulary';
 
 type LevelFilter = 'ALL' | GrammarLevel;
 
@@ -32,10 +36,18 @@ const LEVEL_ACCENT_TEXT: Record<GrammarLevel, string> = {
 };
 
 export const DownloadScreen: React.FC = () => {
-  const { settings, progress } = useGrammar();
+  const {
+    settings,
+    progress,
+    candidateDetails,
+    updateCandidateDetails,
+    examSubmissions,
+    getExamQuestions,
+  } = useGrammar();
   const lang = settings.appLanguage;
 
   const [levelFilter, setLevelFilter] = useState<LevelFilter>('ALL');
+  const [vocabFilter, setVocabFilter] = useState<LevelFilter>('A1');
   const [lastExport, setLastExport] = useState<GrammarPdfResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -80,6 +92,13 @@ export const DownloadScreen: React.FC = () => {
     [levelFilter]
   );
 
+  const visibleVocabPacks = useMemo(() => {
+    if (vocabFilter === 'ALL') {
+      return [...VOCAB_PACKS_BY_LEVEL.A1, ...VOCAB_PACKS_BY_LEVEL.A2, ...VOCAB_PACKS_BY_LEVEL.B1];
+    }
+    return VOCAB_PACKS_BY_LEVEL[vocabFilter];
+  }, [vocabFilter]);
+
   const runExport = (fn: () => GrammarPdfResult) => {
     setErrorMsg(null);
     try {
@@ -99,8 +118,31 @@ export const DownloadScreen: React.FC = () => {
     runExport(() => exportGrammarPdf('TOPIC', lang, topic, undefined, progress.personalNotes));
   };
 
-  const handleTopicQuiz = (topic: GrammarTopic) => {
-    runExport(() => exportGrammarPdf('TOPIC_QUIZ', lang, topic, undefined, progress.personalNotes));
+  const handleTopicExam = (topic: GrammarTopic, mode: 'EXAM' | 'ANSWERS') => {
+    runExport(() =>
+      exportGrammarExamPdf(
+        topic,
+        getExamQuestions(topic),
+        lang,
+        mode,
+        candidateDetails,
+        examSubmissions[topic.id]
+      )
+    );
+  };
+
+  const handleVocabExam = (pack: VocabPack, mode: 'EXAM' | 'ANSWERS') => {
+    const adapter = getVocabExamTopic(pack);
+    runExport(() =>
+      exportGrammarExamPdf(
+        adapter,
+        getExamQuestions(adapter),
+        lang,
+        mode,
+        candidateDetails,
+        examSubmissions[adapter.id]
+      )
+    );
   };
 
   return (
@@ -120,10 +162,19 @@ export const DownloadScreen: React.FC = () => {
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
             {lang === 'de'
-              ? 'Erstellen Sie druckfertige A4-Handouts für alle Stufen, einzelne Themen, Quizze mit Lösungen sowie Ihre eigenen Notizen.'
-              : 'Generate printable A4 handouts for the full A1–B1 compendium, individual levels, topic notes, quiz & answer keys, or your personal notes.'}
+              ? 'Erstellen Sie druckfertige A4-Handouts, 30-MCQ-Prüfungsbögen mit Antwortbogen & Kandidatendaten sowie Vokabel-Prüfungs-PDFs.'
+              : 'Generate printable A4 study handouts, 30-MCQ exam papers with candidate details & answer sheets (Antwortbogen), and vocabulary exam PDFs.'}
           </p>
         </section>
+
+        {/* Candidate Details for Exam PDFs */}
+        <CandidateDetailsForm
+          candidate={candidateDetails}
+          onChange={updateCandidateDetails}
+          lang={lang}
+          compact
+          defaultCollapsed
+        />
 
         {lastExport && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
@@ -254,18 +305,108 @@ export const DownloadScreen: React.FC = () => {
           </div>
         </section>
 
-        {/* Vocabulary PDF Handouts */}
+        {/* Per-Topic Grammar Exam & Notes PDFs */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {lang === 'de'
+                  ? 'Grammatik-Themen: Prüfungsbögen (30 MCQ) & Notizen'
+                  : 'Grammar Topics: Exam Papers (30 MCQs) & Notes PDFs'}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                {lang === 'de'
+                  ? 'Laden Sie gezielt Prüfungsbögen mit Kandidatendaten, Lösungsschlüssel oder Lernnotizen herunter.'
+                  : 'Download printable exam papers with candidate details & answer grids, answer keys, or study notes.'}
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-950">
+              {(['ALL', 'A1', 'A2', 'B1'] as LevelFilter[]).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setLevelFilter(lvl)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    levelFilter === lvl
+                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {lvl === 'ALL' ? (lang === 'de' ? 'Alle' : 'All') : lvl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {visibleTopics.map((topic) => {
+              const examCount = getExamQuestions(topic).length;
+              return (
+                <div
+                  key={topic.id}
+                  className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className={`font-extrabold tabular-nums ${LEVEL_ACCENT_TEXT[topic.level]}`}>
+                        {topic.level}.{topic.topicNumber}
+                      </span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {lang === 'de' ? topic.titleDe : topic.titleEn}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                      {topic.subtopics.length} {lang === 'de' ? 'Unterpunkte' : 'subtopics'} ·{' '}
+                      {examCount} {lang === 'de' ? 'MCQ-Fragen' : 'exam MCQs'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleTopicExam(topic, 'EXAM')}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/50"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      <span>{lang === 'de' ? 'Prüfung PDF' : 'Exam PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTopicExam(topic, 'ANSWERS')}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{lang === 'de' ? 'Lösung PDF' : 'Answers PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTopicNotes(topic)}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>{lang === 'de' ? 'Notizen' : 'Notes'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Vocabulary PDF Sheets & Per-Pack Exam PDFs */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-200 pb-4 dark:border-slate-800">
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              {lang === 'de' ? 'Wortschatz-PDFs (A1–B1)' : 'Vocabulary PDF Sheets (A1–B1)'}
+              {lang === 'de' ? 'Wortschatz-PDFs & Vokabelprüfungen (A1–B1)' : 'Vocabulary Sheets & Exam PDFs (A1–B1)'}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {lang === 'de'
-                ? 'Druckfertige A4-Vokabellisten mit Artikeln, Pluralformen, Übersetzungen und Beispielsätzen.'
-                : 'Printable A4 vocabulary sheets with gender articles, plurals, translations, and example sentences.'}
+                ? 'Druckfertige A4-Vokabellisten sowie 30-MCQ-Wortschatzprüfungen mit Lösungsschlüssel.'
+                : 'Printable A4 vocabulary word lists plus 30-MCQ vocabulary exam papers and answer keys.'}
             </p>
           </div>
+
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {GRAMMAR_LEVELS.map((meta) => {
               const packs = VOCAB_PACKS_BY_LEVEL[meta.level];
@@ -300,30 +441,19 @@ export const DownloadScreen: React.FC = () => {
               );
             })}
           </div>
-        </section>
 
-        {/* Per-Topic PDF Downloads */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                {lang === 'de' ? 'Einzelne Themen & Quizze' : 'Individual Topic & Quiz PDFs'}
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                {lang === 'de'
-                  ? 'Laden Sie gezielt Notizblätter oder Quizbögen mit Lösungsschlüssel herunter.'
-                  : 'Download focused study sheets or printable quiz sheets with official answer keys.'}
-              </p>
-            </div>
-
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              {lang === 'de' ? 'Einzelne Wortschatz-Prüfungen' : 'Per-Pack Vocabulary Exam & Answer PDFs'}
+            </p>
             <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-950">
-              {(['ALL', 'A1', 'A2', 'B1'] as LevelFilter[]).map((lvl) => (
+              {(['A1', 'A2', 'B1', 'ALL'] as LevelFilter[]).map((lvl) => (
                 <button
                   key={lvl}
                   type="button"
-                  onClick={() => setLevelFilter(lvl)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    levelFilter === lvl
+                  onClick={() => setVocabFilter(lvl)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                    vocabFilter === lvl
                       ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
@@ -334,43 +464,42 @@ export const DownloadScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {visibleTopics.map((topic) => (
+          <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+            {visibleVocabPacks.map((pack) => (
               <div
-                key={topic.id}
-                className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                key={pack.id}
+                className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-xs">
-                    <span className={`font-extrabold tabular-nums ${LEVEL_ACCENT_TEXT[topic.level]}`}>
-                      {topic.level}.{topic.topicNumber}
+                    <span className={`font-extrabold tabular-nums ${LEVEL_ACCENT_TEXT[pack.level]}`}>
+                      {pack.level}.{pack.packNumber}
                     </span>
                     <span className="font-bold text-slate-900 dark:text-white">
-                      {lang === 'de' ? topic.titleDe : topic.titleEn}
+                      {lang === 'de' ? pack.titleDe : pack.titleEn}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                    {topic.subtopics.length} {lang === 'de' ? 'Unterpunkte' : 'subtopics'} ·{' '}
-                    {topic.quiz.length} {lang === 'de' ? 'Quizfragen' : 'quiz questions'}
+                  <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                    {pack.entries.length} {lang === 'de' ? 'Wörter' : 'words'} · 30{' '}
+                    {lang === 'de' ? 'MCQ-Fragen' : 'exam MCQs'}
                   </p>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap shrink-0 items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleTopicNotes(topic)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
+                    onClick={() => handleVocabExam(pack, 'EXAM')}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                   >
-                    <FileText className="h-3.5 w-3.5" />
-                    <span>{lang === 'de' ? 'Notizen PDF' : 'Notes PDF'}</span>
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>{lang === 'de' ? 'Prüfung PDF' : 'Exam PDF'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleTopicQuiz(topic)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+                    onClick={() => handleVocabExam(pack, 'ANSWERS')}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
                   >
-                    <HelpCircle className="h-3.5 w-3.5" />
-                    <span>{lang === 'de' ? 'Quiz PDF' : 'Quiz PDF'}</span>
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{lang === 'de' ? 'Lösung PDF' : 'Answers PDF'}</span>
                   </button>
                 </div>
               </div>

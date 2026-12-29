@@ -5,15 +5,18 @@ import {
   CheckCircle2,
   Circle,
   Download,
+  FileEdit,
   Layers,
   List,
   RotateCcw,
   Shuffle,
   Volume2,
 } from 'lucide-react';
-import { AppLanguage } from '../types/exam';
-import { GrammarLevel } from '../types/grammar';
+import { AppLanguage, CandidateDetails } from '../types/exam';
+import { GrammarLevel, GrammarQuizScore } from '../types/grammar';
 import { VocabEntry, VocabPack, VocabPartOfSpeech } from '../types/vocabulary';
+import { CandidateDetailsForm } from './CandidateDetailsForm';
+import { GrammarActionToolbar } from './GrammarActionToolbar';
 
 const LEVEL_ACCENT_TEXT: Record<GrammarLevel, string> = {
   A1: 'text-emerald-700 dark:text-emerald-400',
@@ -75,10 +78,20 @@ interface VocabLevelPanelProps {
   goalText: string;
   packs: VocabPack[];
   learnedSet: Set<string>;
+  quizScores?: Record<string, GrammarQuizScore>;
+  personalNotes?: Record<string, string>;
+  candidate?: CandidateDetails;
+  onCandidateChange?: (partial: Partial<CandidateDetails>) => void;
   statusFilter: StatusFilter;
   searchQuery: string;
   lang: AppLanguage;
   onOpenPack: (packId: string) => void;
+  onStartExam: (pack: VocabPack) => void;
+  onOpenSolutions: (pack: VocabPack) => void;
+  onOpenEditor: (pack: VocabPack) => void;
+  onDownloadExamPdf: (pack: VocabPack) => void;
+  onDownloadAnswersPdf: (pack: VocabPack) => void;
+  onOpenPreview: (pack: VocabPack) => void;
   onToggleLearned: (vocabId: string) => void;
   onPlayAudio: (id: string, text: string) => void;
   onExportLevelPdf: (packs: VocabPack[], label: string) => void;
@@ -91,10 +104,20 @@ export const VocabLevelPanel: React.FC<VocabLevelPanelProps> = ({
   goalText,
   packs,
   learnedSet,
+  quizScores = {},
+  personalNotes = {},
+  candidate,
+  onCandidateChange,
   statusFilter,
   searchQuery,
   lang,
   onOpenPack,
+  onStartExam,
+  onOpenSolutions,
+  onOpenEditor,
+  onDownloadExamPdf,
+  onDownloadAnswersPdf,
+  onOpenPreview,
   onToggleLearned,
   onPlayAudio,
   onExportLevelPdf,
@@ -201,6 +224,18 @@ export const VocabLevelPanel: React.FC<VocabLevelPanelProps> = ({
           style={{ width: `${levelPct}%` }}
         />
       </div>
+
+      {candidate && onCandidateChange && (
+        <CandidateDetailsForm
+          candidate={candidate}
+          onChange={onCandidateChange}
+          lang={lang}
+          level={level}
+          compact
+          defaultCollapsed
+          className="mb-5"
+        />
+      )}
 
       {/* Direct Word Matches when searching */}
       {q && matchingWords.length > 0 && (
@@ -355,6 +390,25 @@ export const VocabLevelPanel: React.FC<VocabLevelPanelProps> = ({
                   <p className="mt-2.5 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
                     {previewWords}
                   </p>
+                  {(quizScores[`vocab-${pack.id}`] || personalNotes[`vocab-${pack.id}`]) && (
+                    <div className="mt-2 flex items-center gap-2 text-[11px] font-semibold tabular-nums">
+                      {quizScores[`vocab-${pack.id}`] && (
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          Exam {quizScores[`vocab-${pack.id}`].percentage}%
+                        </span>
+                      )}
+                      {quizScores[`vocab-${pack.id}`] && personalNotes[`vocab-${pack.id}`] && (
+                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+                          ·
+                        </span>
+                      )}
+                      {personalNotes[`vocab-${pack.id}`] && (
+                        <span className="text-amber-700 dark:text-amber-400">
+                          {lang === 'de' ? 'Eigene Notiz' : 'Note saved'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </button>
 
                 <div className="mt-3.5">
@@ -364,25 +418,20 @@ export const VocabLevelPanel: React.FC<VocabLevelPanelProps> = ({
                       style={{ width: `${packPct}%` }}
                     />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenPack(pack.id)}
-                      className="btn-accent-primary inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition"
-                    >
-                      <List className="h-3.5 w-3.5" />
-                      <span>{lang === 'de' ? 'Wörter lernen' : 'Open Pack'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onExportLevelPdf([pack], `${pack.level}.${pack.packNumber}`)}
-                      className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                      title={lang === 'de' ? 'Als PDF exportieren' : 'Export pack PDF'}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>PDF</span>
-                    </button>
-                  </div>
+                  <GrammarActionToolbar
+                    lang={lang}
+                    variant="sidebar"
+                    isStudied={isPackComplete}
+                    hasPersonalNote={Boolean(personalNotes[`vocab-${pack.id}`])}
+                    bookletTitle={lang === 'de' ? 'Wortliste & Lernkarten öffnen' : 'Open Word List & Flashcards'}
+                    onPrimaryAction={() => onStartExam(pack)}
+                    onSecondaryAction={() => onOpenSolutions(pack)}
+                    onOpenEditor={() => onOpenEditor(pack)}
+                    onDownloadNotesPdf={() => onDownloadExamPdf(pack)}
+                    onDownloadQuizPdf={() => onDownloadAnswersPdf(pack)}
+                    onOpenPreview={() => onOpenPreview(pack)}
+                    onOpenBooklet={() => onOpenPack(pack.id)}
+                  />
                 </div>
               </article>
             );
@@ -398,10 +447,18 @@ interface VocabPackReaderProps {
   prevPack: VocabPack | null;
   nextPack: VocabPack | null;
   learnedSet: Set<string>;
+  personalNote?: string;
+  quizScore?: GrammarQuizScore;
   lang: AppLanguage;
   onBack: () => void;
   onSwitchLevel: (lvl: GrammarLevel) => void;
   onOpenPack: (packId: string) => void;
+  onStartExam: (pack: VocabPack) => void;
+  onOpenSolutions: (pack: VocabPack) => void;
+  onOpenEditor: (pack: VocabPack, tab?: 'QUESTIONS' | 'NOTES') => void;
+  onDownloadExamPdf: (pack: VocabPack) => void;
+  onDownloadAnswersPdf: (pack: VocabPack) => void;
+  onOpenPreview: (pack: VocabPack) => void;
   onToggleLearned: (vocabId: string) => void;
   onMarkLearned: (vocabId: string) => void;
   onPlayAudio: (id: string, text: string) => void;
@@ -415,10 +472,18 @@ export const VocabPackReader: React.FC<VocabPackReaderProps> = ({
   prevPack,
   nextPack,
   learnedSet,
+  personalNote,
+  quizScore,
   lang,
   onBack,
   onSwitchLevel,
   onOpenPack,
+  onStartExam,
+  onOpenSolutions,
+  onOpenEditor,
+  onDownloadExamPdf,
+  onDownloadAnswersPdf,
+  onOpenPreview,
   onToggleLearned,
   onMarkLearned,
   onPlayAudio,
@@ -553,6 +618,55 @@ export const VocabPackReader: React.FC<VocabPackReaderProps> = ({
             style={{ width: `${progressPct}%` }}
           />
         </div>
+
+        {/* 2-Row Action Toolbar matching screenshot */}
+        <GrammarActionToolbar
+          lang={lang}
+          variant="topic"
+          isStudied={learnedCount === pack.entries.length && pack.entries.length > 0}
+          hasPersonalNote={Boolean(personalNote)}
+          bookletTitle={lang === 'de' ? 'Wortliste / Lernkarten' : 'Word List / Flashcards'}
+          className="mt-4"
+          onPrimaryAction={() => onStartExam(pack)}
+          onSecondaryAction={() => onOpenSolutions(pack)}
+          onOpenEditor={() => onOpenEditor(pack, 'QUESTIONS')}
+          onDownloadNotesPdf={() => onDownloadExamPdf(pack)}
+          onDownloadQuizPdf={() => onDownloadAnswersPdf(pack)}
+          onOpenPreview={() => onOpenPreview(pack)}
+          onOpenBooklet={() => setMode((m) => (m === 'LIST' ? 'FLASHCARDS' : 'LIST'))}
+        />
+
+        {(quizScore || personalNote) && (
+          <div className="mt-4 space-y-2.5">
+            {quizScore && (
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                {lang === 'de'
+                  ? `Bestes Prüfungsergebnis: ${quizScore.correct}/${quizScore.total} (${quizScore.percentage}%)`
+                  : `Best exam score: ${quizScore.correct}/${quizScore.total} (${quizScore.percentage}%)`}
+              </p>
+            )}
+            {personalNote && (
+              <div className="rounded-xl border border-amber-300/80 bg-amber-50/70 px-4 py-3 text-xs dark:border-amber-800/70 dark:bg-amber-950/30">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
+                    <FileEdit className="h-3.5 w-3.5" />
+                    <span>{lang === 'de' ? 'Meine Wortschatz-Notiz' : 'My Vocabulary Note'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenEditor(pack, 'NOTES')}
+                    className="font-semibold text-amber-800 hover:underline dark:text-amber-300"
+                  >
+                    {lang === 'de' ? 'Bearbeiten' : 'Edit'}
+                  </button>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap leading-relaxed text-slate-700 dark:text-slate-200">
+                  {personalNote}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Mode Toggle & PDF */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">

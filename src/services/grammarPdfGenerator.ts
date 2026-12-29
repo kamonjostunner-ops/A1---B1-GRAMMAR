@@ -4,10 +4,12 @@ import {
   GRAMMAR_TOPICS_BY_LEVEL,
   getGrammarLevelMeta,
 } from '../data/grammar';
-import { AppLanguage } from '../types/exam';
+import { AppLanguage, CandidateDetails } from '../types/exam';
 import {
+  GrammarExamSubmission,
   GrammarLevel,
   GrammarPdfScope,
+  GrammarQuizQuestion,
   GrammarSubtopic,
   GrammarTable,
   GrammarTopic,
@@ -258,6 +260,49 @@ function drawPersonalNoteBox(doc: jsPDF, note: string, startY: number, lang: App
   return y + boxH + 4;
 }
 
+function drawSyllabusBox(
+  doc: jsPDF,
+  heading: string,
+  bodyLinesRaw: string[],
+  startY: number,
+  bg: [number, number, number],
+  border: [number, number, number],
+  titleColor: [number, number, number]
+): number {
+  const validLines = bodyLinesRaw.filter((l) => l && l.trim().length > 0);
+  if (validLines.length === 0) return startY;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  const wrappedGroups = validLines.map((line) =>
+    doc.splitTextToSize(pdfSafeText(line), USABLE_W - 8)
+  );
+  const totalTextLines = wrappedGroups.reduce((sum, g) => sum + g.length, 0);
+  const boxH = 8.5 + totalTextLines * 3.4 + Math.max(0, wrappedGroups.length - 1) * 0.9 + 2;
+  const y = ensureSpace(doc, startY, Math.min(boxH + 2, 120));
+
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.22);
+  doc.rect(MARGIN_X, y, USABLE_W, boxH, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(titleColor[0], titleColor[1], titleColor[2]);
+  doc.text(pdfSafeText(heading), MARGIN_X + 4, y + 4.9);
+
+  let cy = y + 8.8;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(51, 65, 85);
+  wrappedGroups.forEach((lines) => {
+    doc.text(lines, MARGIN_X + 4, cy);
+    cy += lines.length * 3.4 + 0.9;
+  });
+
+  return y + boxH + 3.5;
+}
+
 function drawSubtopicContent(
   doc: jsPDF,
   sub: GrammarSubtopic,
@@ -275,6 +320,19 @@ function drawSubtopicContent(
   doc.setLineWidth(0.25);
   doc.line(MARGIN_X, y, PAGE_W - MARGIN_X, y);
   y += 4.2;
+
+  if (sub.syllabusTags && sub.syllabusTags.length > 0) {
+    const tagLines = doc.splitTextToSize(
+      pdfSafeText(sub.syllabusTags.join(' | ')),
+      USABLE_W
+    );
+    y = ensureSpace(doc, y, tagLines.length * 3 + 1.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(100, 116, 139);
+    doc.text(tagLines, MARGIN_X, y);
+    y += tagLines.length * 3 + 1.2;
+  }
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -306,6 +364,32 @@ function drawSubtopicContent(
     });
   }
 
+  const rulesList = lang === 'de' ? sub.rulesAndExceptionsDe : sub.rulesAndExceptionsEn;
+  if (rulesList && rulesList.length > 0) {
+    y = drawSyllabusBox(
+      doc,
+      lang === 'de' ? 'Regeln & Ausnahmen' : 'Rules & Exceptions',
+      rulesList.map((r) => `- ${r}`),
+      y,
+      [241, 245, 249],
+      [203, 213, 225],
+      [30, 41, 59]
+    );
+  }
+
+  const compNote = lang === 'de' ? sub.comparisonNoteDe : sub.comparisonNoteEn;
+  if (compNote) {
+    y = drawSyllabusBox(
+      doc,
+      lang === 'de' ? 'Vergleich & Abgrenzung' : 'Comparison with Related Forms',
+      [compNote],
+      y,
+      [239, 246, 255],
+      [147, 197, 253],
+      [30, 64, 175]
+    );
+  }
+
   if (sub.examples.length > 0) {
     y = ensureSpace(doc, y, 10);
     doc.setFont('helvetica', 'bold');
@@ -330,6 +414,10 @@ function drawSubtopicContent(
       y += enLines.length * 3.2 + 1.8;
     });
     y += 1.5;
+  }
+
+  if (sub.trap) {
+    y = drawTrapBox(doc, sub.trap, y, lang);
   }
 
   if (personalNote) {
@@ -472,12 +560,14 @@ function renderTopic(
   if (!isFirstPage) {
     doc.addPage();
   }
+  const subtitleBase = lang === 'de' ? topic.titleEn : topic.titleDe;
+  const metaTail = [topic.cefrSubLevel, topic.syllabusRef].filter(Boolean).join(' | ');
   let y = drawTopicBanner(
     doc,
     topic.level,
     `${topic.level}.${topic.topicNumber}`,
     lang === 'de' ? topic.titleDe : topic.titleEn,
-    lang === 'de' ? topic.titleEn : topic.titleDe
+    metaTail ? `${subtitleBase}  (${metaTail})` : subtitleBase
   );
 
   doc.setFont('helvetica', 'italic');
@@ -489,6 +579,29 @@ function renderTopic(
   );
   doc.text(sumLines, MARGIN_X, y);
   y += sumLines.length * 3.8 + 4;
+
+  const objectives = lang === 'de' ? topic.learningObjectivesDe : topic.learningObjectivesEn;
+  const prereqs = lang === 'de' ? topic.prerequisitesDe : topic.prerequisitesEn;
+  if ((objectives && objectives.length > 0) || prereqs) {
+    const lines: string[] = [];
+    if (prereqs) {
+      lines.push(
+        `${lang === 'de' ? 'Voraussetzungen' : 'Prerequisites'}: ${prereqs}`
+      );
+    }
+    if (objectives && objectives.length > 0) {
+      objectives.forEach((o) => lines.push(`- ${o}`));
+    }
+    y = drawSyllabusBox(
+      doc,
+      lang === 'de' ? 'Lernziele & Voraussetzungen' : 'Learning Objectives & Prerequisites',
+      lines,
+      y,
+      [240, 253, 244],
+      [134, 239, 172],
+      [22, 101, 52]
+    );
+  }
 
   const topicNote = personalNotes?.[topic.id];
   if (topicNote) {
@@ -509,6 +622,46 @@ function renderTopic(
     topic.examTraps.forEach((trap) => {
       y = drawTrapBox(doc, trap, y, lang);
     });
+  }
+
+  const comparisonText = lang === 'de' ? topic.comparisonDe : topic.comparisonEn;
+  if (comparisonText) {
+    y = drawSyllabusBox(
+      doc,
+      lang === 'de' ? 'Vergleich mit verwandter Grammatik' : 'Comparison with Related Grammar',
+      [comparisonText],
+      y,
+      [239, 246, 255],
+      [147, 197, 253],
+      [30, 64, 175]
+    );
+  }
+
+  const practicalList =
+    lang === 'de' ? topic.practicalApplicationDe : topic.practicalApplicationEn;
+  if (practicalList && practicalList.length > 0) {
+    y = drawSyllabusBox(
+      doc,
+      lang === 'de' ? 'Praktische Anwendung' : 'Practical Application',
+      practicalList.map((p) => `- ${p}`),
+      y,
+      [248, 250, 252],
+      [203, 213, 225],
+      [30, 41, 59]
+    );
+  }
+
+  const checklist = lang === 'de' ? topic.revisionChecklistDe : topic.revisionChecklistEn;
+  if (checklist && checklist.length > 0) {
+    y = drawSyllabusBox(
+      doc,
+      lang === 'de' ? 'Wiederholungs-Checkliste' : 'Revision Checklist',
+      checklist.map((c) => `[ ] ${c}`),
+      y,
+      [236, 253, 245],
+      [110, 231, 183],
+      [6, 95, 70]
+    );
   }
 }
 
@@ -836,4 +989,492 @@ export function exportVocabularyPdf(
   };
 }
 
+function drawCandidateDetailsBox(
+  doc: jsPDF,
+  startY: number,
+  lang: AppLanguage,
+  candidate?: CandidateDetails
+): number {
+  const boxH = 31;
+  const y = ensureSpace(doc, startY, boxH + 4);
+  const colW = USABLE_W / 3;
+  const rowH = 12;
 
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.28);
+  doc.rect(MARGIN_X, y, USABLE_W, boxH, 'FD');
+
+  doc.setFillColor(30, 58, 138);
+  doc.rect(MARGIN_X, y, USABLE_W, 6.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(255, 255, 255);
+  doc.text(
+    pdfSafeText(
+      lang === 'de'
+        ? 'ANGABEN ZUR PERSON  |  KANDIDATENDATEN'
+        : 'CANDIDATE DETAILS  |  ANGABEN ZUR PERSON'
+    ),
+    MARGIN_X + 3,
+    y + 4.2
+  );
+
+  const fields: Array<{ label: string; value: string; col: number; row: number }> = [
+    {
+      label: lang === 'de' ? 'Nachname / Last Name' : 'Last Name (Nachname)',
+      value: candidate?.lastName?.trim() || '',
+      col: 0,
+      row: 0,
+    },
+    {
+      label: lang === 'de' ? 'Vorname / First Name' : 'First Name (Vorname)',
+      value: candidate?.firstName?.trim() || '',
+      col: 1,
+      row: 0,
+    },
+    {
+      label: lang === 'de' ? 'Teilnehmer-Nr. / ID' : 'Candidate ID (TN-Nr.)',
+      value: candidate?.candidateId?.trim() || '',
+      col: 2,
+      row: 0,
+    },
+    {
+      label: lang === 'de' ? 'Geburtsdatum / DOB' : 'Date of Birth',
+      value: candidate?.birthDate?.trim() || '',
+      col: 0,
+      row: 1,
+    },
+    {
+      label: lang === 'de' ? 'Prüfungszentrum' : 'Exam Center',
+      value: candidate?.examCenter?.trim() || '',
+      col: 1,
+      row: 1,
+    },
+    {
+      label: lang === 'de' ? 'Prüfungsdatum' : 'Exam Date',
+      value: candidate?.examDate?.trim() || '',
+      col: 2,
+      row: 1,
+    },
+  ];
+
+  fields.forEach((f) => {
+    const fx = MARGIN_X + f.col * colW;
+    const fy = y + 6.2 + f.row * rowH;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.rect(fx, fy, colW, rowH, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.1);
+    doc.setTextColor(100, 116, 139);
+    doc.text(pdfSafeText(f.label.toUpperCase()), fx + 2.4, fy + 3.6);
+
+    if (f.value) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(15, 23, 42);
+      const clipped = doc.splitTextToSize(pdfSafeText(f.value), colW - 4.8)[0] || '';
+      doc.text(clipped, fx + 2.4, fy + 9.2);
+    } else {
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.18);
+      doc.line(fx + 2.4, fy + 9.8, fx + colW - 2.8, fy + 9.8);
+    }
+  });
+
+  return y + boxH + 5;
+}
+
+export function exportGrammarExamPdf(
+  topic: GrammarTopic,
+  questions: GrammarQuizQuestion[],
+  lang: AppLanguage,
+  mode: 'EXAM' | 'ANSWERS',
+  candidate?: CandidateDetails,
+  submission?: GrammarExamSubmission | null
+): GrammarPdfResult {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const isVocab = topic.id.startsWith('vocab-');
+  const isDe = lang === 'de';
+  const codeBadge = isVocab
+    ? `${topic.level} V${topic.topicNumber}`
+    : `${topic.level}.${topic.topicNumber}`;
+  const topicTitle = isDe ? topic.titleDe : topic.titleEn;
+  const docKind =
+    mode === 'EXAM'
+      ? isVocab
+        ? isDe
+          ? 'Wortschatz-Prüfungsbogen'
+          : 'Vocabulary Exam Paper'
+        : isDe
+          ? 'Grammatik-Prüfungsbogen'
+          : 'Grammar Exam Paper'
+      : isVocab
+        ? isDe
+          ? 'Wortschatz-Lösungsschlüssel'
+          : 'Vocabulary Answer Key'
+        : isDe
+          ? 'Grammatik-Lösungsschlüssel'
+          : 'Grammar Answer Key';
+
+  const headerTitle = `${codeBadge} ${topicTitle} - ${docKind}`;
+  let y = drawTopicBanner(
+    doc,
+    topic.level,
+    codeBadge,
+    `${docKind}: ${topicTitle}`,
+    `${questions.length} ${isDe ? 'Multiple-Choice-Fragen' : 'Multiple Choice Questions'} | ${
+      isDe ? topic.titleEn : topic.titleDe
+    }`
+  );
+
+  y = drawCandidateDetailsBox(doc, y, lang, candidate);
+
+  if (mode === 'EXAM') {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.6);
+    doc.setTextColor(71, 85, 105);
+    const instrLines = doc.splitTextToSize(
+      pdfSafeText(
+        isDe
+          ? `Anweisung: Lesen Sie jede Aufgabe sorgfältig und kreuzen Sie jeweils nur eine richtige Antwort (A-D) an. Übertragen Sie Ihre Ergebnisse zum Schluss auf den Antwortbogen am Ende dieses Heftes.`
+          : `Instructions: Read each question carefully and mark only ONE correct answer (A-D). Transfer your final answers to the Answer Sheet (Antwortbogen) at the end of this paper.`
+      ),
+      USABLE_W
+    );
+    y = ensureSpace(doc, y, instrLines.length * 3.4 + 4);
+    doc.text(instrLines, MARGIN_X, y);
+    y += instrLines.length * 3.4 + 4;
+
+    questions.forEach((q, idx) => {
+      const promptText = pdfSafeText(`${idx + 1}. ${isDe ? q.promptDe : q.promptEn}`);
+      const promptLines = doc.splitTextToSize(promptText, USABLE_W - 4);
+      const sentLines = q.sentence
+        ? doc.splitTextToSize(pdfSafeText(`"${q.sentence}"`), USABLE_W - 10)
+        : [];
+      const optColW = USABLE_W / 2 - 4;
+      const optLineCounts = q.options.map((opt, oi) =>
+        doc.splitTextToSize(pdfSafeText(`${String.fromCharCode(65 + oi)}) ${opt}`), optColW - 6)
+      );
+      const rowsCount = Math.ceil(q.options.length / 2);
+      let optsH = 0;
+      for (let r = 0; r < rowsCount; r++) {
+        const leftLen = optLineCounts[r * 2]?.length || 1;
+        const rightLen = optLineCounts[r * 2 + 1]?.length || 1;
+        optsH += Math.max(leftLen, rightLen) * 3.5 + 2.4;
+      }
+
+      const blockH =
+        promptLines.length * 3.6 +
+        (sentLines.length > 0 ? sentLines.length * 3.5 + 2.2 : 0) +
+        optsH +
+        5.5;
+
+      y = ensureSpace(doc, y, blockH);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.1);
+      doc.setTextColor(15, 23, 42);
+      doc.text(promptLines, MARGIN_X, y);
+      y += promptLines.length * 3.6 + 1;
+
+      if (sentLines.length > 0) {
+        doc.setFillColor(241, 245, 249);
+        const sBoxH = sentLines.length * 3.5 + 2.2;
+        doc.rect(MARGIN_X + 3, y - 0.8, USABLE_W - 6, sBoxH, 'F');
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7.8);
+        doc.setTextColor(30, 58, 138);
+        doc.text(sentLines, MARGIN_X + 5.5, y + 2.4);
+        y += sBoxH + 1.8;
+      }
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(51, 65, 85);
+      for (let r = 0; r < rowsCount; r++) {
+        const leftIdx = r * 2;
+        const rightIdx = r * 2 + 1;
+        const leftLines = optLineCounts[leftIdx] || [];
+        const rightLines = optLineCounts[rightIdx] || [];
+        const rowH = Math.max(leftLines.length, rightLines.length) * 3.5 + 2.4;
+
+        // Left option
+        doc.setDrawColor(100, 116, 139);
+        doc.setLineWidth(0.24);
+        doc.rect(MARGIN_X + 3.5, y - 2.3, 2.9, 2.9, 'S');
+        doc.text(leftLines, MARGIN_X + 8, y);
+
+        // Right option
+        if (rightIdx < q.options.length) {
+          const rx = MARGIN_X + USABLE_W / 2 + 1;
+          doc.rect(rx, y - 2.3, 2.9, 2.9, 'S');
+          doc.text(rightLines, rx + 4.5, y);
+        }
+        y += rowH;
+      }
+
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.16);
+      doc.line(MARGIN_X, y, PAGE_W - MARGIN_X, y);
+      y += 4;
+    });
+
+    // Dedicated Antwortbogen (Answer Sheet Grid)
+    if (y > 180) {
+      doc.addPage();
+      y = 22;
+    } else {
+      y += 4;
+    }
+
+    doc.setFillColor(15, 23, 42);
+    doc.rect(MARGIN_X, y, USABLE_W, 8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(
+      pdfSafeText(
+        isDe
+          ? 'ANTWORTBOGEN (Bitte nur eine Lösung pro Zeile ankreuzen)'
+          : 'OFFICIAL ANSWER SHEET / ANTWORTBOGEN (Mark one box per row)'
+      ),
+      MARGIN_X + 4,
+      y + 5.3
+    );
+    y += 11;
+
+    const cols = 3;
+    const perCol = Math.ceil(questions.length / cols);
+    const gridColW = USABLE_W / cols;
+    const gridRowH = 6.2;
+
+    for (let c = 0; c < cols; c++) {
+      const gx = MARGIN_X + c * gridColW;
+      doc.setFillColor(241, 245, 249);
+      doc.rect(gx, y, gridColW - 2, 5.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.9);
+      doc.setTextColor(51, 65, 85);
+      doc.text('Nr.', gx + 2, y + 3.8);
+      ['A', 'B', 'C', 'D'].forEach((ltr, li) => {
+        doc.text(ltr, gx + 15 + li * 10, y + 3.8, { align: 'center' });
+      });
+    }
+    y += 5.5;
+
+    for (let r = 0; r < perCol; r++) {
+      y = ensureSpace(doc, y, gridRowH + 2);
+      for (let c = 0; c < cols; c++) {
+        const qIdx = c * perCol + r;
+        if (qIdx >= questions.length) continue;
+        const gx = MARGIN_X + c * gridColW;
+        if (r % 2 === 1) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(gx, y, gridColW - 2, gridRowH, 'F');
+        }
+        doc.setDrawColor(226, 232, 240);
+        doc.setLineWidth(0.16);
+        doc.rect(gx, y, gridColW - 2, gridRowH, 'S');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.4);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`${qIdx + 1}.`, gx + 2.4, y + 4.2);
+
+        const maxOpts = Math.min(4, questions[qIdx].options.length);
+        for (let oi = 0; oi < maxOpts; oi++) {
+          doc.setDrawColor(71, 85, 105);
+          doc.setLineWidth(0.24);
+          doc.rect(gx + 13.4 + oi * 10, y + 1.5, 3.2, 3.2, 'S');
+        }
+      }
+      y += gridRowH;
+    }
+
+    y = ensureSpace(doc, y + 8, 18);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.25);
+    doc.line(MARGIN_X, y + 9, MARGIN_X + 75, y + 9);
+    doc.line(PAGE_W - MARGIN_X - 65, y + 9, PAGE_W - MARGIN_X, y + 9);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      isDe ? 'Unterschrift Teilnehmer/in' : 'Candidate Signature',
+      MARGIN_X,
+      y + 13
+    );
+    doc.text(
+      isDe ? 'Punkte / Bewertung (Prüfer/in)' : 'Score / Examiner Sign-off',
+      PAGE_W - MARGIN_X - 65,
+      y + 13
+    );
+  } else {
+    // ANSWERS mode
+    if (submission) {
+      const passed = submission.percentage >= 60;
+      const boxH = 16;
+      y = ensureSpace(doc, y, boxH + 4);
+      doc.setFillColor(passed ? 236 : 254, passed ? 253 : 242, passed ? 245 : 242);
+      doc.setDrawColor(passed ? 16 : 225, passed ? 185 : 29, passed ? 129 : 72);
+      doc.setLineWidth(0.3);
+      doc.rect(MARGIN_X, y, USABLE_W, boxH, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(passed ? 6 : 159, passed ? 95 : 18, passed ? 70 : 57);
+      doc.text(
+        pdfSafeText(
+          isDe
+            ? `ERGEBNIS: ${submission.correct} / ${submission.total} Punkte (${submission.percentage}%) - ${
+                passed ? 'BESTANDEN' : 'NOCHMAL ÜBEN'
+              }`
+            : `RESULT: ${submission.correct} / ${submission.total} correct (${submission.percentage}%) - ${
+                passed ? 'PASSED' : 'NEEDS REVIEW'
+              }`
+        ),
+        MARGIN_X + 4,
+        y + 6.8
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.3);
+      doc.setTextColor(71, 85, 105);
+      const dt = new Date(submission.submittedAt).toLocaleString();
+      doc.text(
+        pdfSafeText(isDe ? `Abgegeben am: ${dt}` : `Submitted on: ${dt}`),
+        MARGIN_X + 4,
+        y + 12.2
+      );
+      y += boxH + 5;
+    }
+
+    // Quick Answer Key Grid (5 columns)
+    y = ensureSpace(doc, y, 20);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(6, 95, 70);
+    doc.text(
+      isDe ? 'Schnellübersicht Lösungsschlüssel' : 'Quick Answer Key Overview',
+      MARGIN_X,
+      y
+    );
+    y += 3.5;
+
+    const kCols = 5;
+    const kColW = USABLE_W / kCols;
+    const kRowH = 6;
+    const kRows = Math.ceil(questions.length / kCols);
+    for (let r = 0; r < kRows; r++) {
+      y = ensureSpace(doc, y, kRowH);
+      for (let c = 0; c < kCols; c++) {
+        const idx = r * kCols + c;
+        if (idx >= questions.length) continue;
+        const q = questions[idx];
+        const gx = MARGIN_X + c * kColW;
+        const userAns = submission?.answers[q.id];
+        const isCorrect = userAns !== undefined && userAns === q.correctIndex;
+        if (userAns !== undefined) {
+          doc.setFillColor(isCorrect ? 236 : 254, isCorrect ? 253 : 242, isCorrect ? 245 : 242);
+        } else {
+          doc.setFillColor(248, 250, 252);
+        }
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.18);
+        doc.rect(gx, y, kColW, kRowH, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.4);
+        doc.setTextColor(15, 23, 42);
+        const correctLtr = String.fromCharCode(65 + q.correctIndex);
+        const suffix =
+          userAns !== undefined && !isCorrect
+            ? ` (Your: ${String.fromCharCode(65 + userAns)})`
+            : '';
+        doc.text(pdfSafeText(`${idx + 1}: ${correctLtr}${suffix}`), gx + 2.4, y + 4.1);
+      }
+      y += kRowH;
+    }
+
+    y += 6;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      isDe ? 'Detaillierte Lösungen & Erklärungen' : 'Detailed Solutions & Explanations',
+      MARGIN_X,
+      y
+    );
+    y += 4;
+
+    questions.forEach((q, idx) => {
+      const correctLetter = String.fromCharCode(65 + q.correctIndex);
+      const userAns = submission?.answers[q.id];
+      const userMismatch = userAns !== undefined && userAns !== q.correctIndex;
+      const headText = pdfSafeText(
+        `${idx + 1}. ${isDe ? q.promptDe : q.promptEn}${q.sentence ? ` — "${q.sentence}"` : ''}`
+      );
+      const headLines = doc.splitTextToSize(headText, USABLE_W - 8);
+      const ansLine = pdfSafeText(
+        `${isDe ? 'Richtig' : 'Answer'}: ${correctLetter}) ${q.options[q.correctIndex] || ''}${
+          userMismatch
+            ? `   |   ${isDe ? 'Ihre Wahl' : 'Your answer'}: ${String.fromCharCode(65 + userAns)}) ${
+                q.options[userAns] || ''
+              }`
+            : ''
+        }`
+      );
+      const ansLines = doc.splitTextToSize(ansLine, USABLE_W - 8);
+      const explLines = doc.splitTextToSize(
+        pdfSafeText(isDe ? q.explanationDe : q.explanationEn),
+        USABLE_W - 8
+      );
+      const boxH =
+        6 + headLines.length * 3.4 + ansLines.length * 3.4 + explLines.length * 3.3 + 4;
+
+      y = ensureSpace(doc, y, boxH + 2.5);
+      doc.setFillColor(userMismatch ? 255 : 236, userMismatch ? 247 : 253, userMismatch ? 237 : 245);
+      doc.setDrawColor(userMismatch ? 253 : 110, userMismatch ? 186 : 231, userMismatch ? 116 : 183);
+      doc.setLineWidth(0.2);
+      doc.rect(MARGIN_X, y, USABLE_W, boxH, 'FD');
+
+      let cy = y + 4.4;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4);
+      doc.setTextColor(30, 41, 59);
+      doc.text(headLines, MARGIN_X + 4, cy);
+      cy += headLines.length * 3.4 + 0.8;
+
+      doc.setTextColor(userMismatch ? 154 : 6, userMismatch ? 52 : 95, userMismatch ? 18 : 70);
+      doc.text(ansLines, MARGIN_X + 4, cy);
+      cy += ansLines.length * 3.4 + 0.8;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.1);
+      doc.setTextColor(51, 65, 85);
+      doc.text(explLines, MARGIN_X + 4, cy);
+
+      y += boxH + 2.5;
+    });
+  }
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    drawPageHeaderFooter(doc, headerTitle, p, totalPages, lang);
+  }
+
+  const safeSlug = topic.titleEn.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');
+  const prefix = isVocab ? 'Vocab' : 'Grammar';
+  const numStr = String(topic.topicNumber).padStart(2, '0');
+  const suffix = mode === 'EXAM' ? 'Exam' : 'Answers';
+  const fileName = `${prefix}_${topic.level}_${numStr}_${safeSlug}_${suffix}.pdf`;
+  const blob = doc.output('blob');
+  doc.save(fileName);
+
+  return {
+    fileName,
+    fileSizeFormatted: formatBytes(blob.size),
+    pageCount: totalPages,
+  };
+}

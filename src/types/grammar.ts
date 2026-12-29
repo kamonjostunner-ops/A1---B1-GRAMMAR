@@ -1,3 +1,5 @@
+import { CandidateDetails } from './exam';
+
 export type GrammarLevel = 'A1' | 'A2' | 'B1';
 
 export interface GrammarLevelMeta {
@@ -43,7 +45,12 @@ export interface GrammarSubtopic {
   titleDe: string;
   explanationEn: string;
   explanationDe: string;
+  syllabusTags?: string[];
   keyPatterns?: string[];
+  rulesAndExceptionsEn?: string[];
+  rulesAndExceptionsDe?: string[];
+  comparisonNoteEn?: string;
+  comparisonNoteDe?: string;
   tables?: GrammarTable[];
   examples: GrammarExample[];
   trap?: GrammarTrap;
@@ -70,6 +77,19 @@ export interface GrammarTopic {
   summaryDe: string;
   estimatedMinutes: number;
   examFocus?: boolean;
+  cefrSubLevel?: string; // e.g., "A1.1", "A1.2", "A2.1", "A2.2", "B1"
+  syllabusRef?: string; // e.g., "Syllabus #1–2, #84"
+  isExtension?: boolean;
+  prerequisitesEn?: string;
+  prerequisitesDe?: string;
+  learningObjectivesEn?: string[];
+  learningObjectivesDe?: string[];
+  comparisonEn?: string;
+  comparisonDe?: string;
+  practicalApplicationEn?: string[];
+  practicalApplicationDe?: string[];
+  revisionChecklistEn?: string[];
+  revisionChecklistDe?: string[];
   subtopics: GrammarSubtopic[];
   examTraps: GrammarTrap[];
   quiz: GrammarQuizQuestion[];
@@ -80,6 +100,16 @@ export interface GrammarQuizScore {
   total: number;
   percentage: number;
   completedAt: number;
+}
+
+export interface GrammarExamSubmission {
+  topicId: string;
+  answers: Record<string, number>;
+  candidate: CandidateDetails;
+  correct: number;
+  total: number;
+  percentage: number;
+  submittedAt: number;
 }
 
 export interface GrammarProgressState {
@@ -94,6 +124,8 @@ export interface GrammarProgressState {
 export type GrammarPdfScope =
   | 'TOPIC'
   | 'TOPIC_QUIZ'
+  | 'TOPIC_EXAM'
+  | 'TOPIC_ANSWERS'
   | 'SUBTOPIC'
   | 'SUBTOPIC_QUIZ'
   | 'A1'

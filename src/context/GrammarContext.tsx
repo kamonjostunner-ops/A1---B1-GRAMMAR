@@ -1,7 +1,15 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { audioPlayer } from '../services/audioPlayer';
 import { ALL_GRAMMAR_TOPICS } from '../data/grammar';
-import { GrammarLevel, GrammarProgressState } from '../types/grammar';
+import { getGrammarExamQuestions } from '../data/grammar/exams';
+import { CandidateDetails } from '../types/exam';
+import {
+  GrammarExamSubmission,
+  GrammarLevel,
+  GrammarProgressState,
+  GrammarQuizQuestion,
+  GrammarTopic,
+} from '../types/grammar';
 
 export type GrammarAppScreen = 'GRAMMAR' | 'QUIZ_HUB' | 'SAVED_NOTES' | 'EXPORT' | 'SETTINGS';
 export type GrammarThemeMode = 'day' | 'dark' | 'system';
@@ -23,6 +31,18 @@ export interface GrammarAppSettings {
 
 const PROGRESS_STORAGE_KEY = 'german_grammar_progress_v1';
 const SETTINGS_STORAGE_KEY = 'german_language_grammar_settings_v1';
+const CANDIDATE_STORAGE_KEY = 'german_grammar_candidate_v1';
+const CUSTOM_EXAMS_STORAGE_KEY = 'german_grammar_custom_exams_v1';
+const EXAM_SUBMISSIONS_STORAGE_KEY = 'german_grammar_exam_submissions_v1';
+
+const DEFAULT_CANDIDATE: CandidateDetails = {
+  lastName: '',
+  firstName: '',
+  candidateId: '',
+  birthDate: '',
+  examCenter: '',
+  examDate: '',
+};
 
 const DEFAULT_PROGRESS: GrammarProgressState = {
   studiedTopicIds: [],
@@ -75,6 +95,42 @@ function loadSettings(): GrammarAppSettings {
   }
 }
 
+function loadCandidateDetails(): CandidateDetails {
+  try {
+    const raw = localStorage.getItem(CANDIDATE_STORAGE_KEY);
+    if (!raw) return DEFAULT_CANDIDATE;
+    return { ...DEFAULT_CANDIDATE, ...(JSON.parse(raw) as Partial<CandidateDetails>) };
+  } catch {
+    return DEFAULT_CANDIDATE;
+  }
+}
+
+function loadCustomExamQuestions(): Record<string, GrammarQuizQuestion[]> {
+  try {
+    const raw = localStorage.getItem(CUSTOM_EXAMS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, GrammarQuizQuestion[]>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadExamSubmissions(): Record<string, GrammarExamSubmission> {
+  try {
+    const raw = localStorage.getItem(EXAM_SUBMISSIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, GrammarExamSubmission>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 export type GrammarReaderTab = 'NOTES' | 'TABLES_TRAPS' | 'QUIZ';
 export type StudySection = 'GRAMMAR' | 'VOCABULARY';
 
@@ -108,6 +164,15 @@ interface GrammarContextValue {
   deletePersonalNote: (key: string) => void;
   resetAllProgress: () => void;
 
+  candidateDetails: CandidateDetails;
+  updateCandidateDetails: (partial: Partial<CandidateDetails>) => void;
+  customExamQuestions: Record<string, GrammarQuizQuestion[]>;
+  saveCustomExamQuestions: (topicId: string, questions: GrammarQuizQuestion[]) => void;
+  resetCustomExamQuestions: (topicId: string) => void;
+  examSubmissions: Record<string, GrammarExamSubmission>;
+  saveExamSubmission: (submission: GrammarExamSubmission) => void;
+  getExamQuestions: (topic: GrammarTopic) => GrammarQuizQuestion[];
+
   playAudio: (id: string, text: string) => void;
   stopAudio: () => void;
 }
@@ -123,6 +188,14 @@ export const GrammarProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [readerTab, setReaderTab] = useState<GrammarReaderTab>('NOTES');
   const [settings, setSettings] = useState<GrammarAppSettings>(loadSettings);
   const [progress, setProgress] = useState<GrammarProgressState>(loadProgress);
+  const [candidateDetails, setCandidateDetails] =
+    useState<CandidateDetails>(loadCandidateDetails);
+  const [customExamQuestions, setCustomExamQuestions] = useState<
+    Record<string, GrammarQuizQuestion[]>
+  >(loadCustomExamQuestions);
+  const [examSubmissions, setExamSubmissions] = useState<
+    Record<string, GrammarExamSubmission>
+  >(loadExamSubmissions);
 
   useEffect(() => {
     try {
@@ -139,6 +212,30 @@ export const GrammarProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // ignore storage quota errors
     }
   }, [settings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CANDIDATE_STORAGE_KEY, JSON.stringify(candidateDetails));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [candidateDetails]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_EXAMS_STORAGE_KEY, JSON.stringify(customExamQuestions));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [customExamQuestions]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EXAM_SUBMISSIONS_STORAGE_KEY, JSON.stringify(examSubmissions));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [examSubmissions]);
 
   // Sync theme, palette, font scale, and font family to document
   useEffect(() => {
@@ -295,6 +392,30 @@ export const GrammarProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const updateCandidateDetails = (partial: Partial<CandidateDetails>) => {
+    setCandidateDetails((prev) => ({ ...prev, ...partial }));
+  };
+
+  const saveCustomExamQuestions = (topicId: string, questions: GrammarQuizQuestion[]) => {
+    setCustomExamQuestions((prev) => ({ ...prev, [topicId]: questions }));
+  };
+
+  const resetCustomExamQuestions = (topicId: string) => {
+    setCustomExamQuestions((prev) => {
+      const next = { ...prev };
+      delete next[topicId];
+      return next;
+    });
+  };
+
+  const saveExamSubmission = (submission: GrammarExamSubmission) => {
+    setExamSubmissions((prev) => ({ ...prev, [submission.topicId]: submission }));
+  };
+
+  const getExamQuestions = (topic: GrammarTopic): GrammarQuizQuestion[] => {
+    return getGrammarExamQuestions(topic.id, topic.quiz, customExamQuestions);
+  };
+
   const playAudio = (id: string, text: string) => {
     void audioPlayer.playAudio(id, text, settings.ttsSpeed, 'instant');
   };
@@ -331,10 +452,30 @@ export const GrammarProvider: React.FC<{ children: React.ReactNode }> = ({ child
       savePersonalNote,
       deletePersonalNote,
       resetAllProgress,
+      candidateDetails,
+      updateCandidateDetails,
+      customExamQuestions,
+      saveCustomExamQuestions,
+      resetCustomExamQuestions,
+      examSubmissions,
+      saveExamSubmission,
+      getExamQuestions,
       playAudio,
       stopAudio,
     }),
-    [currentScreen, activeLevel, studySection, activeTopicId, activeVocabPackId, readerTab, settings, progress]
+    [
+      currentScreen,
+      activeLevel,
+      studySection,
+      activeTopicId,
+      activeVocabPackId,
+      readerTab,
+      settings,
+      progress,
+      candidateDetails,
+      customExamQuestions,
+      examSubmissions,
+    ]
   );
 
   return <GrammarContext.Provider value={value}>{children}</GrammarContext.Provider>;

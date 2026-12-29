@@ -1,16 +1,19 @@
 import React from 'react';
 import {
-  BookOpen,
-  CheckCircle2,
-  Eye,
-  FileEdit,
   Play,
+  CheckCircle2,
+  FileEdit,
   Printer,
+  Eye,
+  BookOpen,
 } from 'lucide-react';
+import { AppLanguage } from '../types/exam';
 
-export interface GrammarActionToolbarProps {
-  lang: 'en' | 'de';
-  variant?: 'topic' | 'sidebar' | 'subtopic';
+export type GrammarToolbarVariant = 'sidebar' | 'topic' | 'subtopic';
+
+interface GrammarActionToolbarProps {
+  lang: AppLanguage;
+  variant?: GrammarToolbarVariant;
   isStudied?: boolean;
   hasPersonalNote?: boolean;
   primaryLabel?: string;
@@ -20,13 +23,13 @@ export interface GrammarActionToolbarProps {
   quizPdfLabel?: string;
   previewLabel?: string;
   bookletTitle?: string;
-  onPrimaryAction: (e: React.MouseEvent) => void;
-  onSecondaryAction: (e: React.MouseEvent) => void;
-  onOpenEditor: (e: React.MouseEvent) => void;
-  onDownloadNotesPdf: (e: React.MouseEvent) => void;
-  onDownloadQuizPdf: (e: React.MouseEvent) => void;
-  onOpenPreview: (e: React.MouseEvent) => void;
-  onOpenBooklet: (e: React.MouseEvent) => void;
+  onPrimaryAction: () => void;
+  onSecondaryAction: () => void;
+  onOpenEditor: () => void;
+  onDownloadNotesPdf: () => void;
+  onDownloadQuizPdf: () => void;
+  onOpenPreview: () => void;
+  onOpenBooklet: () => void;
   className?: string;
 }
 
@@ -49,199 +52,120 @@ export const GrammarActionToolbar: React.FC<GrammarActionToolbarProps> = ({
   onDownloadQuizPdf,
   onOpenPreview,
   onOpenBooklet,
-  className,
+  className = '',
 }) => {
-  const isCompact = variant === 'sidebar' || variant === 'subtopic';
-  const containerClass =
-    className ??
-    (isCompact
-      ? 'mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5'
-      : 'mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5');
+  const isDe = lang === 'de';
+  const compact = variant === 'sidebar' || variant === 'subtopic';
 
-  const row1BtnPad = isCompact ? 'px-2 py-1.5 text-[11px]' : 'px-3 py-2 text-xs';
-  const row1SidePad = isCompact ? 'px-2 py-1.5 text-[11px]' : 'px-2.5 py-2 text-xs';
-  const row2Pad = isCompact ? 'px-1.5 py-1 text-[11px]' : 'px-2 py-1.5 text-xs';
+  const startExamLabel = primaryLabel || (isDe ? 'Prüfung starten' : 'Start Exam');
+  const solutionsLabel = secondaryLabel || (isDe ? 'Lösungen' : 'Solutions');
+  const editLabel = editorLabel || 'Editor';
+  const examPdfLabel = notesPdfLabel || (isDe ? 'Prüfung PDF' : 'Exam PDF');
+  const answersPdfLabel = quizPdfLabel || (isDe ? 'Lösung PDF' : 'Answers PDF');
+  const eyeAriaLabel = previewLabel || (isDe ? 'Vorschau' : 'Preview');
+  const bookletAriaLabel =
+    bookletTitle || (isDe ? 'Lernnotizen & Tabellen' : 'Study Notes & Tables');
 
-  const resolvedPrimary =
-    primaryLabel ||
-    (variant === 'subtopic'
-      ? lang === 'de'
-        ? 'Anhören'
-        : 'Listen'
-      : variant === 'sidebar'
-      ? lang === 'de'
-        ? 'Öffnen'
-        : 'Study'
-      : lang === 'de'
-      ? 'Lernnotizen'
-      : 'Start Study');
-
-  const resolvedSecondary =
-    secondaryLabel ||
-    (variant === 'subtopic'
-      ? isStudied
-        ? lang === 'de'
-          ? 'Gelernt'
-          : 'Done'
-        : lang === 'de'
-        ? 'Erledigt'
-        : 'Mark Done'
-      : variant === 'sidebar'
-      ? isStudied
-        ? lang === 'de'
-          ? 'Gelernt'
-          : 'Studied'
-        : lang === 'de'
-        ? 'Quiz'
-        : 'Quiz'
-      : isStudied
-      ? lang === 'de'
-        ? 'Gelernt'
-        : 'Studied'
-      : lang === 'de'
-      ? 'Quiz'
-      : 'Quiz');
-
-  const resolvedEditor =
-    editorLabel ||
-    (hasPersonalNote
-      ? lang === 'de'
-        ? 'Notiz *'
-        : 'Editor *'
-      : 'Editor');
-
-  const resolvedNotesPdf =
-    notesPdfLabel ||
-    (variant === 'sidebar'
-      ? lang === 'de'
-        ? 'PDF'
-        : 'Notes PDF'
-      : lang === 'de'
-      ? 'Notizen PDF'
-      : 'Notes PDF');
-
-  const resolvedQuizPdf =
-    quizPdfLabel ||
-    (variant === 'sidebar'
-      ? lang === 'de'
-        ? 'Quiz PDF'
-        : 'Quiz PDF'
-      : lang === 'de'
-      ? 'Lösung PDF'
-      : 'Answers PDF');
-
-  const resolvedPreview = previewLabel || (lang === 'de' ? 'Vorschau' : 'Preview');
+  const row1BtnHeight = compact ? 'h-8 px-2.5 text-[11px]' : 'h-10 px-4 text-sm';
+  const row2BtnHeight = compact ? 'h-8 px-2 text-[11px]' : 'h-10 px-3 text-sm';
+  const squareBtnSize = compact ? 'h-8 w-8' : 'h-10 w-10';
+  const iconSize = compact ? 'w-3.5 h-3.5' : 'w-4 h-4';
+  const gapCls = compact ? 'gap-1.5' : 'gap-2';
 
   return (
-    <div className={containerClass} onClick={(e) => e.stopPropagation()}>
-      {/* Row 1: Primary Grammar Study Actions */}
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div
+      className={`flex flex-col ${compact ? 'gap-1.5' : 'gap-2'} ${className}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Row 1: Primary Navy Start Exam | Outlined Solutions | Soft Amber Editor */}
+      <div className={`flex items-center ${gapCls} min-w-0`}>
         <button
           type="button"
           onClick={onPrimaryAction}
-          className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-blue-900 font-bold text-white shadow-xs transition hover:bg-blue-800 whitespace-nowrap ${row1BtnPad}`}
-          title={resolvedPrimary}
+          title={startExamLabel}
+          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 ${row1BtnHeight} rounded-full bg-blue-900 hover:bg-blue-800 active:bg-blue-950 text-white font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap`}
         >
-          <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-          <span>{resolvedPrimary}</span>
+          <Play className={`${iconSize} fill-white text-white shrink-0`} />
+          <span className="truncate">{startExamLabel}</span>
         </button>
 
         <button
           type="button"
           onClick={onSecondaryAction}
-          className={`flex items-center gap-1 rounded-xl border font-semibold transition whitespace-nowrap ${row1SidePad} ${
+          title={solutionsLabel}
+          className={`shrink-0 inline-flex items-center justify-center gap-1.5 ${row1BtnHeight} rounded-full border transition-colors font-medium cursor-pointer whitespace-nowrap ${
             isStudied
-              ? 'border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              ? 'border-emerald-300 bg-emerald-50/60 text-emerald-900 hover:bg-emerald-100/70 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-900/50'
+              : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
           }`}
-          title={resolvedSecondary}
         >
           <CheckCircle2
-            className={`h-3.5 w-3.5 shrink-0 ${
-              isStudied ? 'text-emerald-600 dark:text-emerald-400' : 'text-emerald-600'
-            }`}
+            className={`${iconSize} text-emerald-600 dark:text-emerald-400 shrink-0`}
           />
-          <span>{resolvedSecondary}</span>
+          <span>{solutionsLabel}</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenEditor}
-          className={`flex items-center gap-1 rounded-xl border font-bold transition whitespace-nowrap ${row1SidePad} ${
-            hasPersonalNote
-              ? 'border-amber-500 bg-amber-100/90 text-amber-950 hover:bg-amber-200 dark:border-amber-600 dark:bg-amber-900/50 dark:text-amber-200'
-              : 'border-amber-300/80 bg-amber-50/70 text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-          }`}
-          title={
-            lang === 'de'
-              ? 'Persönliche Lernnotizen öffnen & bearbeiten'
-              : 'Open personal notes editor'
-          }
+          title={editLabel}
+          className={`shrink-0 relative inline-flex items-center justify-center gap-1.5 ${row1BtnHeight} rounded-full border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold transition-colors cursor-pointer whitespace-nowrap dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50`}
         >
-          <FileEdit className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-          <span>{resolvedEditor}</span>
+          <FileEdit
+            className={`${iconSize} text-amber-600 dark:text-amber-400 shrink-0`}
+          />
+          <span>{editLabel}</span>
+          {hasPersonalNote && (
+            <span
+              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-slate-900"
+              aria-hidden="true"
+            />
+          )}
         </button>
       </div>
 
-      {/* Row 2: Notes PDF, Quiz/Answers PDF, Preview & Reference Tables/Booklet */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Row 2: Exam PDF | Answers PDF | Purple Eye (icon-only) | Amber BookOpen (icon-only) */}
+      <div className={`flex items-center ${gapCls} min-w-0`}>
         <button
           type="button"
           onClick={onDownloadNotesPdf}
-          className={`flex-1 flex items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50/70 font-bold text-red-700 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300 whitespace-nowrap ${row2Pad}`}
-          title={
-            lang === 'de'
-              ? 'Lernnotizen als A4-PDF herunterladen'
-              : 'Download printable Notes PDF handout'
-          }
+          title={examPdfLabel}
+          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 ${row2BtnHeight} rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100/80 text-red-700 font-semibold transition-colors cursor-pointer whitespace-nowrap dark:border-red-800/70 dark:bg-red-950/35 dark:text-red-300 dark:hover:bg-red-900/45`}
         >
-          <Printer className="h-3.5 w-3.5 text-red-600 shrink-0" />
-          <span>{resolvedNotesPdf}</span>
+          <Printer className={`${iconSize} shrink-0`} />
+          <span className="truncate">{examPdfLabel}</span>
         </button>
 
         <button
           type="button"
           onClick={onDownloadQuizPdf}
-          className={`flex-1 flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50/80 font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300 whitespace-nowrap ${row2Pad}`}
-          title={
-            lang === 'de'
-              ? 'Quiz & Lösungen als separates A4-PDF herunterladen'
-              : 'Download separate Quiz & Answers PDF'
-          }
+          title={answersPdfLabel}
+          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 ${row2BtnHeight} rounded-xl border border-emerald-300 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-800 font-semibold transition-colors cursor-pointer whitespace-nowrap dark:border-emerald-700/70 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-900/45`}
         >
-          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-          <span>{resolvedQuizPdf}</span>
+          <CheckCircle2
+            className={`${iconSize} text-emerald-600 dark:text-emerald-400 shrink-0`}
+          />
+          <span className="truncate">{answersPdfLabel}</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenPreview}
-          className={`flex items-center justify-center gap-1 rounded-lg border border-purple-300 bg-purple-50 font-bold text-purple-800 transition hover:bg-purple-100 dark:border-purple-800 dark:bg-purple-950/40 dark:text-purple-300 whitespace-nowrap ${row2Pad}`}
-          title={
-            lang === 'de'
-              ? 'A4-Vorschau öffnen'
-              : 'Open printable A4 preview'
-          }
-          aria-label={resolvedPreview}
+          title={eyeAriaLabel}
+          aria-label={eyeAriaLabel}
+          className={`shrink-0 ${squareBtnSize} inline-flex items-center justify-center rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-700 transition-colors cursor-pointer dark:border-purple-800/70 dark:bg-purple-950/40 dark:text-purple-300 dark:hover:bg-purple-900/50`}
         >
-          <Eye className="h-3.5 w-3.5 text-purple-700 dark:text-purple-400 shrink-0" />
-          {!isCompact && <span className="hidden sm:inline">{resolvedPreview}</span>}
+          <Eye className={iconSize} />
         </button>
 
         <button
           type="button"
           onClick={onOpenBooklet}
-          className={`flex items-center justify-center gap-1 rounded-lg bg-amber-500/15 border border-amber-400/50 font-bold text-amber-900 hover:bg-amber-500/25 dark:bg-amber-950/50 dark:text-amber-300 whitespace-nowrap ${row2Pad}`}
-          title={
-            bookletTitle ||
-            (lang === 'de'
-              ? 'Tabellen, Fallen & Kurzreferenz öffnen'
-              : 'Open tables, traps & quick reference')
-          }
-          aria-label={lang === 'de' ? 'Tabellen & Referenz' : 'Tables & Reference'}
+          title={bookletAriaLabel}
+          aria-label={bookletAriaLabel}
+          className={`shrink-0 ${squareBtnSize} inline-flex items-center justify-center rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 transition-colors cursor-pointer dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50`}
         >
-          <BookOpen className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          {!isCompact && <span className="hidden xl:inline">{lang === 'de' ? 'Tabellen' : 'Ref'}</span>}
+          <BookOpen className={iconSize} />
         </button>
       </div>
     </div>

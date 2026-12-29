@@ -5,30 +5,40 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Circle,
+  Compass,
   Download,
   FileEdit,
   HelpCircle,
   Languages,
+  Lightbulb,
   Moon,
   Printer,
   Search,
   Sun,
   Table2,
+  Target,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
 import { AppHeader } from '../components/AppHeader';
+import { CandidateDetailsForm } from '../components/CandidateDetailsForm';
+import {
+  ExamWorkspaceMode,
+  GrammarExamWorkspace,
+} from '../components/GrammarExamWorkspace';
 import { GrammarActionToolbar } from '../components/GrammarActionToolbar';
-import { GrammarQuizPanel } from '../components/GrammarQuizPanel';
 import { VocabLevelPanel, VocabPackReader } from '../components/VocabularySection';
 import { useGrammar } from '../context/GrammarContext';
 import { ALL_GRAMMAR_TOPICS, GRAMMAR_LEVELS, GRAMMAR_TOPICS_BY_LEVEL } from '../data/grammar';
 import { ALL_VOCAB_PACKS, VOCAB_PACKS_BY_LEVEL } from '../data/vocabulary';
+import { getVocabExamTopic } from '../data/vocabulary/vocabExams';
 import {
+  exportGrammarExamPdf,
   exportGrammarPdf,
   exportVocabularyPdf,
   GrammarPdfResult,
@@ -92,11 +102,13 @@ export const GrammarNotesScreen: React.FC = () => {
     updateSettings,
     progress,
     toggleTopicStudied,
-    markTopicStudied,
     toggleSubtopicStudied,
     toggleVocabLearned,
     markVocabLearned,
-    recordQuizScore,
+    candidateDetails,
+    updateCandidateDetails,
+    examSubmissions,
+    getExamQuestions,
     savePersonalNote,
     deletePersonalNote,
     playAudio,
@@ -110,6 +122,13 @@ export const GrammarNotesScreen: React.FC = () => {
   const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
   const [editorDraft, setEditorDraft] = useState('');
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const [examWorkspace, setExamWorkspace] = useState<{
+    topic: GrammarTopic;
+    mode: ExamWorkspaceMode;
+    editorTab?: 'QUESTIONS' | 'NOTES';
+    noteKey?: string;
+    noteLabel?: string;
+  } | null>(null);
 
   // Swipe gesture state for A1 / A2 / B1 horizontal carousel
   const carouselRef = useRef<HTMLDivElement | null>(null);
@@ -261,6 +280,30 @@ export const GrammarNotesScreen: React.FC = () => {
         lang === 'de'
           ? 'Vokabel-PDF konnte nicht erstellt werden. Bitte versuchen Sie es erneut.'
           : 'Failed to export the vocabulary PDF sheet. Please try again.'
+      );
+    }
+  };
+
+  const handleExportExamPdf = (topic: GrammarTopic, mode: 'EXAM' | 'ANSWERS') => {
+    setPdfError(null);
+    try {
+      const qs = getExamQuestions(topic);
+      const submission = examSubmissions[topic.id];
+      const result = exportGrammarExamPdf(
+        topic,
+        qs,
+        lang,
+        mode,
+        candidateDetails,
+        submission
+      );
+      setPdfBanner(result);
+    } catch (err) {
+      console.error('Exam PDF export failed', err);
+      setPdfError(
+        lang === 'de'
+          ? 'Prüfungs-PDF konnte nicht erstellt werden. Bitte versuchen Sie es erneut.'
+          : 'Failed to export the exam PDF. Please try again.'
       );
     }
   };
@@ -429,6 +472,8 @@ export const GrammarNotesScreen: React.FC = () => {
             prevPack={prevVocabPack}
             nextPack={nextVocabPack}
             learnedSet={learnedVocabSet}
+            personalNote={progress.personalNotes[`vocab-${activeVocabPack.id}`]}
+            quizScore={progress.quizScores[`vocab-${activeVocabPack.id}`]}
             lang={lang}
             onBack={() => {
               setActiveLevel(activeVocabPack.level);
@@ -445,6 +490,30 @@ export const GrammarNotesScreen: React.FC = () => {
               setActiveVocabPackId(packId);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onStartExam={(pack) =>
+              setExamWorkspace({ topic: getVocabExamTopic(pack), mode: 'EXAM' })
+            }
+            onOpenSolutions={(pack) =>
+              setExamWorkspace({ topic: getVocabExamTopic(pack), mode: 'SOLUTIONS' })
+            }
+            onOpenEditor={(pack, tab = 'QUESTIONS') =>
+              setExamWorkspace({
+                topic: getVocabExamTopic(pack),
+                mode: 'EDITOR',
+                editorTab: tab,
+                noteKey: `vocab-${pack.id}`,
+                noteLabel: `${pack.level} · ${lang === 'de' ? pack.titleDe : pack.titleEn}`,
+              })
+            }
+            onDownloadExamPdf={(pack) =>
+              handleExportExamPdf(getVocabExamTopic(pack), 'EXAM')
+            }
+            onDownloadAnswersPdf={(pack) =>
+              handleExportExamPdf(getVocabExamTopic(pack), 'ANSWERS')
+            }
+            onOpenPreview={(pack) =>
+              setExamWorkspace({ topic: getVocabExamTopic(pack), mode: 'PREVIEW' })
+            }
             onToggleLearned={toggleVocabLearned}
             onMarkLearned={markVocabLearned}
             onPlayAudio={playAudio}
@@ -460,8 +529,8 @@ export const GrammarNotesScreen: React.FC = () => {
                 <div className="max-w-2xl">
                   <p className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                     {lang === 'de'
-                      ? `CEFR A1 – B1 · 22 Grammatikthemen · ${totalVocabWords} Vokabeln · Audio & PDF`
-                      : `CEFR A1 – B1 · 22 Grammar Topics · ${totalVocabWords} Vocabulary Words · Audio & PDF`}
+                      ? `CEFR A1 – B1 · ${totalTopics} Grammatikthemen · ${totalVocabWords} Vokabeln · Audio & PDF`
+                      : `CEFR A1 – B1 · ${totalTopics} Grammar Topics · ${totalVocabWords} Vocabulary Words · Audio & PDF`}
                   </p>
                   <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl dark:text-white text-balance">
                     German Language Grammar
@@ -840,6 +909,10 @@ export const GrammarNotesScreen: React.FC = () => {
                           goalText={lang === 'de' ? stat.goalDe : stat.goalEn}
                           packs={stat.vocabPacks}
                           learnedSet={learnedVocabSet}
+                          quizScores={progress.quizScores}
+                          personalNotes={progress.personalNotes}
+                          candidate={candidateDetails}
+                          onCandidateChange={updateCandidateDetails}
                           statusFilter={statusFilter}
                           searchQuery={searchQuery}
                           lang={lang}
@@ -847,6 +920,39 @@ export const GrammarNotesScreen: React.FC = () => {
                             setActiveVocabPackId(packId);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
+                          onStartExam={(pack) =>
+                            setExamWorkspace({
+                              topic: getVocabExamTopic(pack),
+                              mode: 'EXAM',
+                            })
+                          }
+                          onOpenSolutions={(pack) =>
+                            setExamWorkspace({
+                              topic: getVocabExamTopic(pack),
+                              mode: 'SOLUTIONS',
+                            })
+                          }
+                          onOpenEditor={(pack) =>
+                            setExamWorkspace({
+                              topic: getVocabExamTopic(pack),
+                              mode: 'EDITOR',
+                              editorTab: 'QUESTIONS',
+                              noteKey: `vocab-${pack.id}`,
+                              noteLabel: `${pack.level} · ${lang === 'de' ? pack.titleDe : pack.titleEn}`,
+                            })
+                          }
+                          onDownloadExamPdf={(pack) =>
+                            handleExportExamPdf(getVocabExamTopic(pack), 'EXAM')
+                          }
+                          onDownloadAnswersPdf={(pack) =>
+                            handleExportExamPdf(getVocabExamTopic(pack), 'ANSWERS')
+                          }
+                          onOpenPreview={(pack) =>
+                            setExamWorkspace({
+                              topic: getVocabExamTopic(pack),
+                              mode: 'PREVIEW',
+                            })
+                          }
                           onToggleLearned={toggleVocabLearned}
                           onPlayAudio={playAudio}
                           onExportLevelPdf={(packs, label) =>
@@ -944,6 +1050,12 @@ export const GrammarNotesScreen: React.FC = () => {
                                         <span className={`font-bold ${LEVEL_ACCENT_TEXT[topic.level]}`}>
                                           {topic.level}.{topic.topicNumber}
                                         </span>
+                                        {topic.cefrSubLevel && (
+                                          <>
+                                            <span aria-hidden="true">·</span>
+                                            <span>{topic.cefrSubLevel}</span>
+                                          </>
+                                        )}
                                         <span aria-hidden="true">·</span>
                                         <span>
                                           {topic.subtopics.length}{' '}
@@ -996,21 +1108,29 @@ export const GrammarNotesScreen: React.FC = () => {
                                     variant="sidebar"
                                     isStudied={isDone}
                                     hasPersonalNote={hasNote}
-                                    onPrimaryAction={() => openTopic(topic.id, 'NOTES')}
-                                    onSecondaryAction={() => openTopic(topic.id, 'QUIZ')}
+                                    onPrimaryAction={() =>
+                                      setExamWorkspace({ topic, mode: 'EXAM' })
+                                    }
+                                    onSecondaryAction={() =>
+                                      setExamWorkspace({ topic, mode: 'SOLUTIONS' })
+                                    }
                                     onOpenEditor={() =>
-                                      handleOpenNoteEditor({
-                                        key: topic.id,
-                                        label: `${topic.level}.${topic.topicNumber} ${
-                                          lang === 'de' ? topic.titleDe : topic.titleEn
-                                        }`,
-                                        subtitle: lang === 'de' ? topic.titleEn : topic.titleDe,
+                                      setExamWorkspace({
+                                        topic,
+                                        mode: 'EDITOR',
+                                        editorTab: 'QUESTIONS',
                                       })
                                     }
-                                    onDownloadNotesPdf={() => handleExportPdf('TOPIC', topic)}
-                                    onDownloadQuizPdf={() => handleExportPdf('TOPIC_QUIZ', topic)}
-                                    onOpenPreview={() => setPreviewTarget({ topic })}
-                                    onOpenBooklet={() => openTopic(topic.id, 'TABLES_TRAPS')}
+                                    onDownloadNotesPdf={() =>
+                                      handleExportExamPdf(topic, 'EXAM')
+                                    }
+                                    onDownloadQuizPdf={() =>
+                                      handleExportExamPdf(topic, 'ANSWERS')
+                                    }
+                                    onOpenPreview={() =>
+                                      setExamWorkspace({ topic, mode: 'PREVIEW' })
+                                    }
+                                    onOpenBooklet={() => openTopic(topic.id, 'NOTES')}
                                   />
                                 </article>
                               );
@@ -1026,8 +1146,8 @@ export const GrammarNotesScreen: React.FC = () => {
 
             <p className="mt-6 text-center text-[11px] text-slate-500 dark:text-slate-400">
               {lang === 'de'
-                ? 'Erweitert mit kompakten Referenztabellen & Lernhilfen adaptiert aus German All-in-One For Dummies.'
-                : 'Enhanced with core reference charts & study notes adapted from German All-in-One For Dummies.'}
+                ? 'Erweitert mit dem German Language Grammar Master Syllabus (A1–B1) und Referenztabellen aus German All-in-One For Dummies.'
+                : 'Enhanced with the German Language Grammar Master Syllabus (A1–B1) and reference charts adapted from German All-in-One For Dummies.'}
             </p>
           </>
         ) : (
@@ -1076,17 +1196,66 @@ export const GrammarNotesScreen: React.FC = () => {
 
             {/* Topic Reader Header */}
             <div className="border-b border-slate-200 p-5 sm:p-7 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                <span className={`font-bold ${LEVEL_ACCENT_TEXT[activeTopic.level]}`}>
-                  {activeTopic.level} · {lang === 'de' ? 'Thema' : 'Topic'}{' '}
-                  {activeTopic.topicNumber}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {activeTopic.subtopics.length} {lang === 'de' ? 'Unterpunkte' : 'Subtopics'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>~{activeTopic.estimatedMinutes} min</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`font-bold ${LEVEL_ACCENT_TEXT[activeTopic.level]}`}>
+                    {activeTopic.level} · {lang === 'de' ? 'Thema' : 'Topic'}{' '}
+                    {activeTopic.topicNumber}
+                  </span>
+                  {activeTopic.cefrSubLevel && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        {activeTopic.cefrSubLevel}
+                      </span>
+                    </>
+                  )}
+                  {activeTopic.syllabusRef && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{activeTopic.syllabusRef}</span>
+                    </>
+                  )}
+                  {activeTopic.isExtension && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-400">
+                        {lang === 'de' ? 'Erweiterung' : 'Extension'}
+                      </span>
+                    </>
+                  )}
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {activeTopic.subtopics.length} {lang === 'de' ? 'Unterpunkte' : 'Subtopics'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>~{activeTopic.estimatedMinutes} min</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => toggleTopicStudied(activeTopic.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                    studiedSet.has(activeTopic.id)
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {studiedSet.has(activeTopic.id) ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Circle className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {studiedSet.has(activeTopic.id)
+                      ? lang === 'de'
+                        ? 'Gelernt'
+                        : 'Studied'
+                      : lang === 'de'
+                      ? 'Als gelernt markieren'
+                      : 'Mark Studied'}
+                  </span>
+                </button>
               </div>
 
               <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl dark:text-white text-balance">
@@ -1105,30 +1274,24 @@ export const GrammarNotesScreen: React.FC = () => {
                 variant="topic"
                 isStudied={studiedSet.has(activeTopic.id)}
                 hasPersonalNote={Boolean(progress.personalNotes[activeTopic.id])}
-                primaryLabel={lang === 'de' ? 'Lernnotizen lesen' : 'Start Study'}
-                secondaryLabel={
-                  studiedSet.has(activeTopic.id)
-                    ? lang === 'de'
-                      ? 'Gelernt'
-                      : 'Studied'
-                    : lang === 'de'
-                    ? 'Als gelernt'
-                    : 'Mark Studied'
+                onPrimaryAction={() =>
+                  setExamWorkspace({ topic: activeTopic, mode: 'EXAM' })
                 }
-                onPrimaryAction={() => setReaderTab('NOTES')}
-                onSecondaryAction={() => toggleTopicStudied(activeTopic.id)}
+                onSecondaryAction={() =>
+                  setExamWorkspace({ topic: activeTopic, mode: 'SOLUTIONS' })
+                }
                 onOpenEditor={() =>
-                  handleOpenNoteEditor({
-                    key: activeTopic.id,
-                    label: `${activeTopic.level}.${activeTopic.topicNumber} ${
-                      lang === 'de' ? activeTopic.titleDe : activeTopic.titleEn
-                    }`,
-                    subtitle: lang === 'de' ? activeTopic.titleEn : activeTopic.titleDe,
+                  setExamWorkspace({
+                    topic: activeTopic,
+                    mode: 'EDITOR',
+                    editorTab: 'QUESTIONS',
                   })
                 }
-                onDownloadNotesPdf={() => handleExportPdf('TOPIC', activeTopic)}
-                onDownloadQuizPdf={() => handleExportPdf('TOPIC_QUIZ', activeTopic)}
-                onOpenPreview={() => setPreviewTarget({ topic: activeTopic })}
+                onDownloadNotesPdf={() => handleExportExamPdf(activeTopic, 'EXAM')}
+                onDownloadQuizPdf={() => handleExportExamPdf(activeTopic, 'ANSWERS')}
+                onOpenPreview={() =>
+                  setExamWorkspace({ topic: activeTopic, mode: 'PREVIEW' })
+                }
                 onOpenBooklet={() => setReaderTab('TABLES_TRAPS')}
               />
 
@@ -1175,19 +1338,23 @@ export const GrammarNotesScreen: React.FC = () => {
                     {
                       id: 'TABLES_TRAPS',
                       labelEn: `Tables & Traps (${
-                        activeTopic.subtopics.reduce((s, x) => s + (x.tables?.length || 0), 0) +
-                        activeTopic.examTraps.length
+                        activeTopic.subtopics.reduce(
+                          (s, x) => s + (x.tables?.length || 0) + (x.trap ? 1 : 0),
+                          0
+                        ) + activeTopic.examTraps.length
                       })`,
                       labelDe: `Tabellen & Fallen (${
-                        activeTopic.subtopics.reduce((s, x) => s + (x.tables?.length || 0), 0) +
-                        activeTopic.examTraps.length
+                        activeTopic.subtopics.reduce(
+                          (s, x) => s + (x.tables?.length || 0) + (x.trap ? 1 : 0),
+                          0
+                        ) + activeTopic.examTraps.length
                       })`,
                       icon: Table2,
                     },
                     {
                       id: 'QUIZ',
-                      labelEn: `Mini Quiz (${activeTopic.quiz.length})`,
-                      labelDe: `Mini-Quiz (${activeTopic.quiz.length})`,
+                      labelEn: `Exam (${getExamQuestions(activeTopic).length})`,
+                      labelDe: `Prüfung (${getExamQuestions(activeTopic).length})`,
                       icon: HelpCircle,
                     },
                   ] as const
@@ -1217,6 +1384,55 @@ export const GrammarNotesScreen: React.FC = () => {
             <div className="p-5 sm:p-7">
               {readerTab === 'NOTES' && (
                 <div className="space-y-9">
+                  {((lang === 'de'
+                    ? activeTopic.learningObjectivesDe
+                    : activeTopic.learningObjectivesEn
+                  )?.length ||
+                    (lang === 'de' ? activeTopic.prerequisitesDe : activeTopic.prerequisitesEn)) && (
+                    <div className="grid gap-4 rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 sm:p-5 md:grid-cols-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                      {(lang === 'de'
+                        ? activeTopic.learningObjectivesDe
+                        : activeTopic.learningObjectivesEn
+                      )?.length ? (
+                        <div className="md:col-span-2">
+                          <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-300">
+                            <Target className="h-3.5 w-3.5" />
+                            <span>{lang === 'de' ? 'Lernziele' : 'Learning Objectives'}</span>
+                          </h3>
+                          <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                            {(lang === 'de'
+                              ? activeTopic.learningObjectivesDe
+                              : activeTopic.learningObjectivesEn
+                            )?.map((obj, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                                />
+                                <span>{obj}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {(lang === 'de'
+                        ? activeTopic.prerequisitesDe
+                        : activeTopic.prerequisitesEn) && (
+                        <div className="border-t border-emerald-200/70 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0 dark:border-emerald-900/60">
+                          <h3 className="text-xs font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-300">
+                            {lang === 'de' ? 'Voraussetzungen' : 'Prerequisites'}
+                          </h3>
+                          <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                            {lang === 'de'
+                              ? activeTopic.prerequisitesDe
+                              : activeTopic.prerequisitesEn}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {activeTopic.subtopics.length > 1 && (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-100 pb-4 text-xs dark:border-slate-800">
                       <span className="font-semibold text-slate-500 dark:text-slate-400">
@@ -1239,7 +1455,6 @@ export const GrammarNotesScreen: React.FC = () => {
                     const subKey = `${activeTopic.id}:${sub.number}`;
                     const isSubDone = studiedSubSet.has(subKey);
                     const subNote = progress.personalNotes[subKey];
-                    const firstExample = sub.examples[0]?.de;
 
                     return (
                       <section
@@ -1252,13 +1467,48 @@ export const GrammarNotesScreen: React.FC = () => {
                             <h2 className="text-lg font-bold text-slate-900 sm:text-xl dark:text-white tabular-nums">
                               {sub.number}. {lang === 'de' ? sub.titleDe : sub.titleEn}
                             </h2>
-                            {isSubDone && (
-                              <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleSubtopicStudied(subKey)}
+                              className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                                isSubDone
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                              }`}
+                              title={
+                                isSubDone
+                                  ? lang === 'de'
+                                    ? 'Als gelernt markiert'
+                                    : 'Marked studied'
+                                  : lang === 'de'
+                                  ? 'Als gelernt markieren'
+                                  : 'Mark studied'
+                              }
+                            >
+                              {isSubDone ? (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              ) : (
+                                <Circle className="h-3.5 w-3.5" />
+                              )}
+                              <span className="hidden sm:inline">
+                                {isSubDone
+                                  ? lang === 'de'
+                                    ? 'Gelernt'
+                                    : 'Studied'
+                                  : lang === 'de'
+                                  ? 'Gelernt?'
+                                  : 'Mark'}
+                              </span>
+                            </button>
                           </div>
                           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                             {lang === 'de' ? sub.titleEn : sub.titleDe}
                           </p>
+                          {sub.syllabusTags && sub.syllabusTags.length > 0 && (
+                            <p className="mt-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                              {sub.syllabusTags.join(' · ')}
+                            </p>
+                          )}
                         </div>
 
                         {/* 2-Row Action Toolbar on EVERY Subtopic */}
@@ -1267,35 +1517,28 @@ export const GrammarNotesScreen: React.FC = () => {
                           variant="subtopic"
                           isStudied={isSubDone}
                           hasPersonalNote={Boolean(subNote)}
-                          primaryLabel={
-                            firstExample
-                              ? lang === 'de'
-                                ? 'Beispiel hören'
-                                : 'Listen'
-                              : lang === 'de'
-                              ? 'Üben'
-                              : 'Practice'
+                          onPrimaryAction={() =>
+                            setExamWorkspace({ topic: activeTopic, mode: 'EXAM' })
                           }
-                          onPrimaryAction={() => {
-                            if (firstExample) {
-                              playAudio(`grammar_${activeTopic.id}_${sub.number}_0`, firstExample);
-                            } else {
-                              setReaderTab('QUIZ');
-                            }
-                          }}
-                          onSecondaryAction={() => toggleSubtopicStudied(subKey)}
+                          onSecondaryAction={() =>
+                            setExamWorkspace({ topic: activeTopic, mode: 'SOLUTIONS' })
+                          }
                           onOpenEditor={() =>
-                            handleOpenNoteEditor({
-                              key: subKey,
-                              label: `${activeTopic.level} ${sub.number} · ${
+                            setExamWorkspace({
+                              topic: activeTopic,
+                              mode: 'EDITOR',
+                              editorTab: 'NOTES',
+                              noteKey: subKey,
+                              noteLabel: `${activeTopic.level} ${sub.number} · ${
                                 lang === 'de' ? sub.titleDe : sub.titleEn
                               }`,
-                              subtitle: lang === 'de' ? sub.titleEn : sub.titleDe,
                             })
                           }
-                          onDownloadNotesPdf={() => handleExportPdf('SUBTOPIC', activeTopic, sub)}
-                          onDownloadQuizPdf={() => handleExportPdf('SUBTOPIC_QUIZ', activeTopic, sub)}
-                          onOpenPreview={() => setPreviewTarget({ topic: activeTopic, subtopic: sub })}
+                          onDownloadNotesPdf={() => handleExportExamPdf(activeTopic, 'EXAM')}
+                          onDownloadQuizPdf={() => handleExportExamPdf(activeTopic, 'ANSWERS')}
+                          onOpenPreview={() =>
+                            setPreviewTarget({ topic: activeTopic, subtopic: sub })
+                          }
                           onOpenBooklet={() => setReaderTab('TABLES_TRAPS')}
                           className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-950/50"
                         />
@@ -1393,6 +1636,43 @@ export const GrammarNotesScreen: React.FC = () => {
                             </div>
                           ))}
 
+                        {(lang === 'de'
+                          ? sub.rulesAndExceptionsDe
+                          : sub.rulesAndExceptionsEn
+                        )?.length ? (
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+                            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+                              <Lightbulb className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                              <span>
+                                {lang === 'de' ? 'Regeln & Ausnahmen' : 'Rules & Exceptions'}
+                              </span>
+                            </p>
+                            <ul className="mt-2 space-y-1.5 text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
+                              {(lang === 'de'
+                                ? sub.rulesAndExceptionsDe
+                                : sub.rulesAndExceptionsEn
+                              )?.map((rule, rIdx) => (
+                                <li key={rIdx} className="flex items-start gap-2">
+                                  <span
+                                    aria-hidden="true"
+                                    className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-500"
+                                  />
+                                  <span>{rule}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+
+                        {(lang === 'de' ? sub.comparisonNoteDe : sub.comparisonNoteEn) && (
+                          <div className="rounded-xl border-l-4 border-blue-500 bg-blue-50/70 px-4 py-3 text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:border-blue-400 dark:bg-blue-950/25 dark:text-slate-300">
+                            <span className="font-bold text-blue-900 dark:text-blue-300">
+                              {lang === 'de' ? 'Vergleich: ' : 'Comparison: '}
+                            </span>
+                            {lang === 'de' ? sub.comparisonNoteDe : sub.comparisonNoteEn}
+                          </div>
+                        )}
+
                         {sub.examples.length > 0 && (
                           <div className="space-y-2.5 pt-1">
                             <p className="text-xs font-bold text-slate-600 dark:text-slate-400">
@@ -1439,6 +1719,25 @@ export const GrammarNotesScreen: React.FC = () => {
                             </div>
                           </div>
                         )}
+                        {sub.trap && (
+                          <div className="rounded-xl border border-amber-300/80 bg-amber-50/70 p-4 dark:border-amber-800/70 dark:bg-amber-950/25">
+                            <p className="flex items-center gap-1.5 text-xs font-bold text-amber-950 dark:text-amber-200">
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                              <span>{lang === 'de' ? sub.trap.titleDe : sub.trap.titleEn}</span>
+                            </p>
+                            <div className="mt-2 space-y-1 font-mono text-xs">
+                              <p className="text-rose-700 line-through dark:text-rose-400">
+                                {sub.trap.wrong}
+                              </p>
+                              <p className="font-semibold text-emerald-800 dark:text-emerald-400">
+                                {sub.trap.right}
+                              </p>
+                            </div>
+                            <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                              {lang === 'de' ? sub.trap.explanationDe : sub.trap.explanationEn}
+                            </p>
+                          </div>
+                        )}
                       </section>
                     );
                   })}
@@ -1478,6 +1777,88 @@ export const GrammarNotesScreen: React.FC = () => {
                       </div>
                     </section>
                   )}
+                  {(lang === 'de' ? activeTopic.comparisonDe : activeTopic.comparisonEn) && (
+                    <section className="space-y-2 rounded-xl border border-blue-200/80 bg-blue-50/50 p-4 sm:p-5 dark:border-blue-900/60 dark:bg-blue-950/20">
+                      <h3 className="flex items-center gap-2 text-sm font-bold text-blue-950 dark:text-blue-300">
+                        <Compass className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                        <span>
+                          {lang === 'de'
+                            ? 'Vergleich mit verwandter Grammatik'
+                            : 'Comparison with Related Grammar'}
+                        </span>
+                      </h3>
+                      <p className="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                        {lang === 'de' ? activeTopic.comparisonDe : activeTopic.comparisonEn}
+                      </p>
+                    </section>
+                  )}
+
+                  {((lang === 'de'
+                    ? activeTopic.practicalApplicationDe
+                    : activeTopic.practicalApplicationEn
+                  )?.length ||
+                    (lang === 'de'
+                      ? activeTopic.revisionChecklistDe
+                      : activeTopic.revisionChecklistEn
+                    )?.length) ? (
+                    <section className="grid gap-4 md:grid-cols-2">
+                      {(lang === 'de'
+                        ? activeTopic.practicalApplicationDe
+                        : activeTopic.practicalApplicationEn
+                      )?.length ? (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-950/50">
+                          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                            <BookOpen className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                            <span>
+                              {lang === 'de' ? 'Praktische Anwendung' : 'Practical Application'}
+                            </span>
+                          </h3>
+                          <ul className="mt-2.5 space-y-1.5 text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
+                            {(lang === 'de'
+                              ? activeTopic.practicalApplicationDe
+                              : activeTopic.practicalApplicationEn
+                            )?.map((item, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-500"
+                                />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {(lang === 'de'
+                        ? activeTopic.revisionChecklistDe
+                        : activeTopic.revisionChecklistEn
+                      )?.length ? (
+                        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 sm:p-5 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+                          <h3 className="flex items-center gap-2 text-sm font-bold text-emerald-950 dark:text-emerald-300">
+                            <CheckSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span>
+                              {lang === 'de' ? 'Wiederholungs-Checkliste' : 'Revision Checklist'}
+                            </span>
+                          </h3>
+                          <ul className="mt-2.5 space-y-1.5 text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-300">
+                            {(lang === 'de'
+                              ? activeTopic.revisionChecklistDe
+                              : activeTopic.revisionChecklistEn
+                            )?.map((item, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className="mt-0.5 inline-block h-3.5 w-3.5 shrink-0 rounded border border-emerald-500/70"
+                                />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </section>
+                  ) : null}
                 </div>
               )}
 
@@ -1543,7 +1924,8 @@ export const GrammarNotesScreen: React.FC = () => {
                       ))
                   )}
 
-                  {activeTopic.examTraps.length > 0 && (
+                  {(activeTopic.examTraps.length > 0 ||
+                    activeTopic.subtopics.some((s) => Boolean(s.trap))) && (
                     <div className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
                       <h3 className="flex items-center gap-2 text-base font-bold text-amber-900 dark:text-amber-300">
                         <AlertTriangle className="h-4 w-4" />
@@ -1552,6 +1934,35 @@ export const GrammarNotesScreen: React.FC = () => {
                         </span>
                       </h3>
                       <div className="grid gap-3 md:grid-cols-2">
+                        {activeTopic.subtopics
+                          .filter((s) => Boolean(s.trap))
+                          .map((s) => {
+                            const trap = s.trap!;
+                            return (
+                              <div
+                                key={`sub-trap-${s.number}`}
+                                className="rounded-xl border border-amber-300/80 bg-amber-50/70 p-4 dark:border-amber-800/70 dark:bg-amber-950/25"
+                              >
+                                <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-400">
+                                  {s.number} · {lang === 'de' ? s.titleDe : s.titleEn}
+                                </p>
+                                <p className="mt-0.5 text-sm font-bold text-amber-950 dark:text-amber-200">
+                                  {lang === 'de' ? trap.titleDe : trap.titleEn}
+                                </p>
+                                <div className="mt-2 space-y-1 font-mono text-xs">
+                                  <p className="text-rose-700 line-through dark:text-rose-400">
+                                    {trap.wrong}
+                                  </p>
+                                  <p className="font-semibold text-emerald-800 dark:text-emerald-400">
+                                    {trap.right}
+                                  </p>
+                                </div>
+                                <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                                  {lang === 'de' ? trap.explanationDe : trap.explanationEn}
+                                </p>
+                              </div>
+                            );
+                          })}
                         {activeTopic.examTraps.map((trap, i) => (
                           <div
                             key={i}
@@ -1579,20 +1990,87 @@ export const GrammarNotesScreen: React.FC = () => {
                 </div>
               )}
 
-              {readerTab === 'QUIZ' && (
-                <GrammarQuizPanel
-                  topicId={activeTopic.id}
-                  questions={activeTopic.quiz}
-                  lang={lang}
-                  bestScore={progress.quizScores[activeTopic.id]}
-                  isStudied={studiedSet.has(activeTopic.id)}
-                  onComplete={(correct, total) =>
-                    recordQuizScore(activeTopic.id, correct, total)
-                  }
-                  onMarkStudied={() => markTopicStudied(activeTopic.id)}
-                  onPlayAudio={playAudio}
-                />
-              )}
+              {readerTab === 'QUIZ' && (() => {
+                const examQs = getExamQuestions(activeTopic);
+                const latestSub = examSubmissions[activeTopic.id];
+                const bestScore = progress.quizScores[activeTopic.id];
+                return (
+                  <div className="space-y-5">
+                    <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-950/60">
+                      <div>
+                        <p className={`text-xs font-bold ${LEVEL_ACCENT_TEXT[activeTopic.level]}`}>
+                          {activeTopic.level}.{activeTopic.topicNumber} ·{' '}
+                          {lang === 'de'
+                            ? `${examQs.length} Multiple-Choice-Fragen`
+                            : `${examQs.length} Multiple-Choice Questions`}
+                        </p>
+                        <h3 className="mt-0.5 text-lg font-bold text-slate-900 dark:text-white">
+                          {lang === 'de' ? 'Grammatikprüfung' : 'Grammar Topic Exam'}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                          {lang === 'de'
+                            ? 'Tragen Sie unten Ihre Kandidatendaten ein. Sie werden im Prüfungsbogen, in den Lösungen und auf den A4-PDFs übernommen.'
+                            : 'Enter your candidate details below to include them on the exam header, results, solutions, and printed A4 PDFs.'}
+                        </p>
+                      </div>
+                      {(bestScore || latestSub) && (
+                        <div className="shrink-0 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-right dark:border-emerald-800 dark:bg-emerald-950/40 tabular-nums">
+                          <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                            {lang === 'de' ? 'Bestes Ergebnis' : 'Best Score'}
+                          </p>
+                          <p className="text-xl font-extrabold text-emerald-700 dark:text-emerald-400">
+                            {bestScore ? `${bestScore.percentage}%` : `${latestSub.percentage}%`}
+                          </p>
+                          <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                            {bestScore
+                              ? `${bestScore.correct}/${bestScore.total}`
+                              : `${latestSub.correct}/${latestSub.total}`}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <CandidateDetailsForm
+                      candidate={candidateDetails}
+                      onChange={updateCandidateDetails}
+                      lang={lang}
+                      level={activeTopic.level}
+                      topicCode={`${activeTopic.level}.${activeTopic.topicNumber}`}
+                      topicTitle={lang === 'de' ? activeTopic.titleDe : activeTopic.titleEn}
+                      compact
+                      defaultCollapsed={false}
+                    />
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                      <GrammarActionToolbar
+                        lang={lang}
+                        variant="topic"
+                        isStudied={studiedSet.has(activeTopic.id)}
+                        hasPersonalNote={Boolean(progress.personalNotes[activeTopic.id])}
+                        onPrimaryAction={() =>
+                          setExamWorkspace({ topic: activeTopic, mode: 'EXAM' })
+                        }
+                        onSecondaryAction={() =>
+                          setExamWorkspace({ topic: activeTopic, mode: 'SOLUTIONS' })
+                        }
+                        onOpenEditor={() =>
+                          setExamWorkspace({
+                            topic: activeTopic,
+                            mode: 'EDITOR',
+                            editorTab: 'QUESTIONS',
+                          })
+                        }
+                        onDownloadNotesPdf={() => handleExportExamPdf(activeTopic, 'EXAM')}
+                        onDownloadQuizPdf={() => handleExportExamPdf(activeTopic, 'ANSWERS')}
+                        onOpenPreview={() =>
+                          setExamWorkspace({ topic: activeTopic, mode: 'PREVIEW' })
+                        }
+                        onOpenBooklet={() => setReaderTab('TABLES_TRAPS')}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Footer Prev / Next Topic Navigation */}
@@ -1880,6 +2358,32 @@ export const GrammarNotesScreen: React.FC = () => {
                               </div>
                             </div>
                           ))}
+                        {(lang === 'de'
+                          ? sub.rulesAndExceptionsDe
+                          : sub.rulesAndExceptionsEn
+                        )?.length ? (
+                          <div className="rounded border border-slate-200 bg-slate-50 p-2.5 text-[11px]">
+                            <p className="font-bold text-slate-800">
+                              {lang === 'de' ? 'Regeln & Ausnahmen' : 'Rules & Exceptions'}
+                            </p>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+                              {(lang === 'de'
+                                ? sub.rulesAndExceptionsDe
+                                : sub.rulesAndExceptionsEn
+                              )?.map((r, ri) => (
+                                <li key={ri}>{r}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                        {(lang === 'de' ? sub.comparisonNoteDe : sub.comparisonNoteEn) && (
+                          <p className="rounded border-l-2 border-blue-500 bg-blue-50 px-2.5 py-1.5 text-[11px] text-slate-700">
+                            <span className="font-bold text-blue-900">
+                              {lang === 'de' ? 'Vergleich: ' : 'Comparison: '}
+                            </span>
+                            {lang === 'de' ? sub.comparisonNoteDe : sub.comparisonNoteEn}
+                          </p>
+                        )}
                         {sub.examples.length > 0 && (
                           <ul className="space-y-1 rounded bg-slate-50 p-2.5 text-[11px]">
                             {sub.examples.map((ex, ei) => (
@@ -1890,6 +2394,15 @@ export const GrammarNotesScreen: React.FC = () => {
                               </li>
                             ))}
                           </ul>
+                        )}
+                        {sub.trap && (
+                          <div className="rounded border border-amber-200 bg-amber-50/70 p-2.5 text-[11px]">
+                            <p className="font-bold text-amber-950">
+                              {lang === 'de' ? sub.trap.titleDe : sub.trap.titleEn}
+                            </p>
+                            <p className="font-mono text-rose-700 line-through">{sub.trap.wrong}</p>
+                            <p className="font-mono font-semibold text-emerald-800">{sub.trap.right}</p>
+                          </div>
                         )}
                         {note && (
                           <div className="rounded border border-amber-300 bg-amber-50 p-2.5 text-[11px]">
@@ -1922,11 +2435,40 @@ export const GrammarNotesScreen: React.FC = () => {
                       ))}
                     </div>
                   )}
+
+                  {(lang === 'de'
+                    ? previewTarget.topic.revisionChecklistDe
+                    : previewTarget.topic.revisionChecklistEn
+                  )?.length ? (
+                    <div className="space-y-1.5 border-t border-slate-200 pt-3 text-[11px]">
+                      <p className="text-xs font-bold text-emerald-900">
+                        {lang === 'de' ? 'Wiederholungs-Checkliste' : 'Revision Checklist'}
+                      </p>
+                      <ul className="space-y-1 text-slate-700">
+                        {(lang === 'de'
+                          ? previewTarget.topic.revisionChecklistDe
+                          : previewTarget.topic.revisionChecklistEn
+                        )?.map((item, idx) => (
+                          <li key={idx}>☐ {item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </div>
           </div>
         </div>
+      )}
+      {examWorkspace && (
+        <GrammarExamWorkspace
+          topic={examWorkspace.topic}
+          initialMode={examWorkspace.mode}
+          initialEditorTab={examWorkspace.editorTab}
+          initialNoteKey={examWorkspace.noteKey}
+          initialNoteLabel={examWorkspace.noteLabel}
+          onClose={() => setExamWorkspace(null)}
+        />
       )}
     </div>
   );
