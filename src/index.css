@@ -1,0 +1,110 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --accent-primary: #1e3a8a;
+  --accent-primary-hover: #1e40af;
+  --accent-soft: #eff6ff;
+  --accent-text: #1e3a8a;
+}
+
+.dark {
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #60a5fa;
+  --accent-soft: rgba(30, 58, 138, 0.3);
+  --accent-text: #93c5fd;
+}
+
+:root[data-palette='emerald_forest'] {
+  --accent-primary: #047857;
+  --accent-primary-hover: #065f46;
+  --accent-soft: #ecfdf5;
+  --accent-text: #047857;
+}
+.dark[data-palette='emerald_forest'] {
+  --accent-primary: #10b981;
+  --accent-primary-hover: #34d399;
+  --accent-soft: rgba(6, 78, 59, 0.35);
+  --accent-text: #6ee7b7;
+}
+
+:root[data-palette='burgundy_velvet'] {
+  --accent-primary: #991b1b;
+  --accent-primary-hover: #7f1d1d;
+  --accent-soft: #fef2f2;
+  --accent-text: #991b1b;
+}
+.dark[data-palette='burgundy_velvet'] {
+  --accent-primary: #f43f5e;
+  --accent-primary-hover: #fb7185;
+  --accent-soft: rgba(136, 19, 55, 0.35);
+  --accent-text: #fda4af;
+}
+
+:root[data-palette='nordic_teal'] {
+  --accent-primary: #0e7490;
+  --accent-primary-hover: #155e75;
+  --accent-soft: #ecfeff;
+  --accent-text: #0e7490;
+}
+.dark[data-palette='nordic_teal'] {
+  --accent-primary: #06b6d4;
+  --accent-primary-hover: #22d3ee;
+  --accent-soft: rgba(22, 78, 99, 0.35);
+  --accent-text: #67e8f9;
+}
+
+:root[data-palette='royal_amethyst'] {
+  --accent-primary: #6d28d9;
+  --accent-primary-hover: #5b21b6;
+  --accent-soft: #f5f3ff;
+  --accent-text: #6d28d9;
+}
+.dark[data-palette='royal_amethyst'] {
+  --accent-primary: #8b5cf6;
+  --accent-primary-hover: #a78bfa;
+  --accent-soft: rgba(76, 29, 149, 0.35);
+  --accent-text: #c4b5fd;
+}
+
+@layer base {
+  body {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    @apply antialiased text-slate-900 bg-slate-50 dark:bg-slate-950 dark:text-slate-100;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.btn-accent-primary {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+}
+.btn-accent-primary:hover {
+  background-color: var(--accent-primary-hover);
+}
+.dark .btn-accent-primary {
+  color: #020617;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
